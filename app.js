@@ -56,6 +56,8 @@ let state = {
   homeBusFilter: 'smart', // smart | gtx | seoul | by_stop
   homeBusCache: null,
   guseongTransferCache: null,
+  returnTripCache: null,
+  returnOrigin: 'auto', // auto | dku | swu | dongtan_stn
   mapCollapsed: localStorage.getItem('homego_map_collapsed') === '1',
 };
 
@@ -321,9 +323,130 @@ function updateDestUI() {
       km < 1 ? `${Math.round(km * 1000)}m` : `약 ${km.toFixed(1)}km`;
   }
   renderMap();
-  fetchHomeBuses();
+  const isHomeTab = state.destId === 'dongtan_home';
+  const homeCard = document.getElementById('homeBusCard');
+  const retCard = document.getElementById('returnBusCard');
+  if (homeCard) homeCard.classList.toggle('hidden', isHomeTab);
+  if (retCard) retCard.classList.toggle('hidden', !isHomeTab);
+
+  if (isHomeTab) {
+    fetchReturnTrip();
+  } else {
+    fetchHomeBuses();
+    fetchGuseongTransfer();
+  }
   fetchGtxGuide();
-  fetchGuseongTransfer();
+}
+
+function renderReturnTripUI() {
+  const autoCard = document.getElementById('guseongAutoCard');
+  const autoTitle = document.getElementById('guseongAutoTitle');
+  const autoBadge = document.getElementById('guseongAutoBadge');
+  const autoSub = document.getElementById('guseongAutoSub');
+  const autoList = document.getElementById('guseongAutoList');
+  const listEl = document.getElementById('returnBusList');
+  const subEl = document.getElementById('returnBusSub');
+  const inlineBox = document.getElementById('gtxGuseongInline');
+
+  const d = state.returnTripCache;
+  if (!d || !d.ok || state.destId !== 'dongtan_home') return;
+
+  const activeOrig = state.returnOrigin === 'auto' ? (d.active_origin || 'dku') : state.returnOrigin;
+  document.querySelectorAll('#returnOriginTabs .bus-pill-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.rorigin === activeOrig);
+  });
+
+  // 1) Auto-promote green card at TOP when riding GTX-A into 동탄역 (<= 3.2km from 동탄역 & not at home)
+  const dtBuses = Array.isArray(d.dongtan_stn_buses) ? d.dongtan_stn_buses : [];
+  if (autoCard && d.near_dongtan_stn) {
+    autoCard.classList.remove('hidden');
+    if (autoTitle) autoTitle.textContent = '동탄역 도착 환승 버스 (예당마을 집 방면)';
+    if (autoBadge) {
+      const dm = d.dist_dongtan_stn_m;
+      autoBadge.textContent = `${dm != null ? (dm < 1000 ? dm + 'm' : (dm / 1000).toFixed(1) + 'km') : '근접'} · 자동 전환`;
+    }
+    if (autoSub) autoSub.textContent = `동탄역(동측) 집 방면 실시간 도착 · ${d.updated_at} 기준`;
+    if (autoList) {
+      const shown = dtBuses.filter((b) => b.has_arrival).slice(0, 5);
+      autoList.innerHTML = (shown.length ? shown : dtBuses.slice(0, 4)).map(renderBusRowHtml).join('');
+    }
+  } else if (autoCard && state.destId === 'dongtan_home') {
+    autoCard.classList.add('hidden');
+  }
+
+  // 2) Render main return-trip bus card for selected origin (단국대 / 서울여대 / 동탄역)
+  if (listEl) {
+    let buses = [];
+    let note = '';
+    if (activeOrig === 'dku') {
+      buses = Array.isArray(d.dku_buses) ? d.dku_buses : [];
+      note = `단국대 교내(502 구성역) · 정문(24/59 죽전역 · 720-3 동탄 직행) · ${d.updated_at} 기준`;
+    } else if (activeOrig === 'swu') {
+      buses = Array.isArray(d.swu_buses) ? d.swu_buses : [];
+      note = `서울여대 정문 → 화랑대역·태릉입구역(7호선→수서 GTX) · ${d.updated_at} 기준 (학교 무료셔틀 병행)`;
+    } else {
+      buses = dtBuses;
+      note = `동탄역(동측) → 예당마을·롯데캐슬 집 방면 · ${d.updated_at} 기준`;
+    }
+    if (subEl) subEl.textContent = note;
+    listEl.innerHTML = buses.length
+      ? buses.slice(0, 7).map(renderBusRowHtml).join('')
+      : `<div style="font-size:12px; color:#64748b; padding:6px 2px;">현재 운행 중인 도착정보가 없습니다.</div>`;
+    listEl.querySelectorAll('.bus-row[data-slat]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const lat = parseFloat(row.dataset.slat);
+        const lng = parseFloat(row.dataset.slng);
+        if (lat && lng) { panToCoord(lat, lng); showToast(`${row.dataset.sname || ''} 정류장으로 이동했습니다`); }
+      });
+    });
+  }
+
+  // 3) Inline 동탄역 → 집 live bus strip inside the return GTX-A card
+  if (inlineBox && state.destId === 'dongtan_home') {
+    const pickDt = dtBuses.filter((b) => b.has_arrival).slice(0, 4);
+    const listDt = pickDt.length ? pickDt : dtBuses.slice(0, 3);
+    const mkRow = (b) => {
+      const soon = b.has_arrival && b.arrival_sec <= 300;
+      return `
+        <div class="transfer-mini-row">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <span class="bus-no is-purple" style="min-width:48px; font-size:11.5px; padding:2px 6px;">${b.route}</span>
+            <div style="min-width:0;">
+              <div style="font-weight:800; color:#0f172a; font-size:11.5px;">동탄역(동측)</div>
+              <div style="font-size:10px; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">→ ${b.dest_label}</div>
+            </div>
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <div style="font-weight:900; font-size:12px; color:${soon ? '#dc2626' : '#065f46'};">${b.arrival_text}</div>
+            ${b.stops_away != null ? `<div style="font-size:9.5px; color:#64748b;">${b.stops_away}전</div>` : ''}
+          </div>
+        </div>`;
+    };
+    inlineBox.innerHTML = `
+      <div class="transfer-mini-box">
+        <div class="transfer-mini-head">
+          <span>동탄역 하차 후 집 가는 실시간 버스 (${d.updated_at})</span>
+          <span style="font-size:10px; font-weight:700; color:#047857;">동탄역 접근 시 상단 자동 표시</span>
+        </div>
+        <div class="transfer-mini-grid">${listDt.map(mkRow).join('')}</div>
+      </div>`;
+  }
+}
+
+async function fetchReturnTrip(forceRefresh = false) {
+  if (state.destId !== 'dongtan_home') return;
+  const qs = new URLSearchParams({ origin: state.returnOrigin });
+  if (state.myLat != null && state.myLng != null) {
+    qs.set('lat', state.myLat.toFixed(6));
+    qs.set('lng', state.myLng.toFixed(6));
+  }
+  if (forceRefresh) qs.set('refresh', 'true');
+  try {
+    const res = await fetch(`${API_BASE}/api/homego/return-trip?${qs.toString()}`);
+    if (!res.ok) return;
+    state.returnTripCache = await res.json();
+    renderReturnTripUI();
+  } catch (_) {}
 }
 
 function renderGuseongTransferUI() {
@@ -422,7 +545,8 @@ async function fetchGuseongTransfer(forceRefresh = false) {
     const res = await fetch(`${API_BASE}/api/homego/guseong-transfer?${qs.toString()}`);
     if (!res.ok) return;
     state.guseongTransferCache = await res.json();
-    renderGuseongTransferUI();
+    if (state.destId === 'dongtan_home') renderReturnTripUI();
+    else renderGuseongTransferUI();
   } catch (_) {}
 }
 
@@ -569,6 +693,9 @@ async function fetchGtxGuide() {
     qs.set('lng', state.myLng.toFixed(6));
   }
   if (state.gtxDayType) qs.set('day_type', state.gtxDayType);
+  if (state.destId === 'dongtan_home' && state.returnOrigin && state.returnOrigin !== 'auto') {
+    qs.set('return_origin', state.returnOrigin);
+  }
 
   try {
     const res = await fetch(`${API_BASE}/api/homego/gtx-guide?${qs.toString()}`);
@@ -636,7 +763,8 @@ async function fetchGtxGuide() {
       </div>
       <div class="gtx-links">${linksHtml}</div>
     `;
-    renderGuseongTransferUI();
+    if (state.destId === 'dongtan_home') renderReturnTripUI();
+    else renderGuseongTransferUI();
 
     bodyEl.querySelectorAll('.gtx-day-btn[data-day]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -723,7 +851,8 @@ async function fetchLocationContext(lat, lng) {
     renderNearbyAndRoutes();
     renderMap();
     fetchGtxGuide();
-    fetchGuseongTransfer();
+    if (state.destId === 'dongtan_home') fetchReturnTrip();
+    else fetchGuseongTransfer();
   } catch (e) {
     document.getElementById('curAddress').textContent = `위도 ${lat.toFixed(4)}, 경도 ${lng.toFixed(4)}`;
     renderMap();
@@ -862,6 +991,14 @@ async function boot() {
   document.getElementById('btnPingDad').addEventListener('click', pingDad);
   document.getElementById('btnRefreshGps').addEventListener('click', requestGps);
   document.getElementById('btnRefreshHomeBus').addEventListener('click', () => fetchHomeBuses(true));
+  document.getElementById('btnRefreshReturnBus').addEventListener('click', () => fetchReturnTrip(true));
+  document.querySelectorAll('#returnOriginTabs .bus-pill-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.returnOrigin = btn.dataset.rorigin || 'dku';
+      renderReturnTripUI();
+      fetchGtxGuide();
+    });
+  });
   const toggleMapBtn = document.getElementById('btnToggleMap');
   if (toggleMapBtn) {
     toggleMapBtn.addEventListener('click', () => {
@@ -883,7 +1020,11 @@ async function boot() {
           if (reg) reg.update().catch(() => {});
         }
         requestGps();
-        await Promise.all([fetchHomeBuses(true), fetchGtxGuide(), fetchGuseongTransfer(true)]);
+        await Promise.all([
+          state.destId === 'dongtan_home' ? fetchReturnTrip(true) : fetchHomeBuses(true),
+          fetchGtxGuide(),
+          state.destId === 'dku_jukjeon' ? fetchGuseongTransfer(true) : Promise.resolve(),
+        ]);
         showToast('실시간 버스·GTX·환승 정보를 새로고침했습니다');
       } finally {
         setTimeout(() => {
@@ -902,9 +1043,10 @@ async function boot() {
         state.myLat = pos.coords.latitude;
         state.myLng = pos.coords.longitude;
         const nowTs = Date.now();
-        if (nowTs - lastWatchTs > 28000 && state.destId === 'dku_jukjeon') {
+        if (nowTs - lastWatchTs > 28000) {
           lastWatchTs = nowTs;
-          fetchGuseongTransfer(true);
+          if (state.destId === 'dku_jukjeon') fetchGuseongTransfer(true);
+          else if (state.destId === 'dongtan_home') fetchReturnTrip(true);
         }
       },
       () => {},

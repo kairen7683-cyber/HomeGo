@@ -372,6 +372,26 @@
         </div>
       </div>
 
+      <!-- Return-Trip Live Bus Card (shown on '집' tab: 단국대→집 / 서울여대→집 / 동탄역→집) -->
+      <div id="returnBusCard" class="card bus-card hidden">
+        <div class="sec-title" style="margin-bottom:6px;">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/></svg>
+            <span id="returnBusTitle" style="color:#0f172a; font-size:13px;">하교 실시간 버스 · 집으로 가기</span>
+          </div>
+          <button type="button" id="btnRefreshReturnBus" class="copy-mini">새로고침</button>
+        </div>
+        <div id="returnOriginTabs" class="bus-filter-row" style="margin-bottom:7px;">
+          <button type="button" class="bus-pill-btn active" data-rorigin="dku">단국대 출발</button>
+          <button type="button" class="bus-pill-btn" data-rorigin="swu">서울여대 출발</button>
+          <button type="button" class="bus-pill-btn" data-rorigin="dongtan_stn">동탄역 → 집</button>
+        </div>
+        <div id="returnBusSub" style="font-size:11px; color:#64748b; margin-bottom:7px;">학교 앞 실시간 버스 + 동탄역 환승 버스</div>
+        <div id="returnBusList" class="bus-list">
+          <div style="font-size:12px; color:#64748b; padding:6px 2px;">하교 실시간 버스 정보를 불러오는 중...</div>
+        </div>
+      </div>
+
       <!-- Live Home Bus Arrivals Card (All 4 Stops Around Lotte Castle) -->
       <div id="homeBusCard" class="card bus-card">
         <div class="sec-title" style="margin-bottom:6px;">
@@ -437,6 +457,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
