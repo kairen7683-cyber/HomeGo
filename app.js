@@ -687,14 +687,14 @@ async function fetchHomeBuses(forceRefresh = false) {
 }
 
 const HOME_BUS_RIDE_MIN = {
-  '208': 6,
-  '7-1A': 8,
-  'H12': 9,
-  '200': 10,
-  '709-1': 10,
-  '205': 10,
-  '9': 10,
-  '동탄1순환 (B)': 12,
+  '208': 12,
+  '7-1A': 15,
+  'H12': 16,
+  '200': 17,
+  '709-1': 17,
+  '205': 17,
+  '9': 17,
+  '동탄1순환 (B)': 20,
 };
 
 function getNowKstMinutes() {
@@ -835,8 +835,8 @@ function renderTrainBusPlanner(isLoading = false) {
   // Branch A: 동탄역 출발 (집 → 동탄역 GTX-A)
   if (stCode === 'X111') {
     const PLATFORM_MIN = 6; // 동탄역 정류장 하차 → 지하 6층 GTX 승강장
-    const recLeaveClock = formatClockMin(trainMin - 22); // 도보3 + 버스10 + 승강장6 + 여유3
-    const deadlineBoardClock = formatClockMin(trainMin - 15); // 최단(208/7-1A/H12) 기준 마지노선
+    const recLeaveClock = formatClockMin(trainMin - 29); // 도보3 + 버스17(신호포함) + 승강장6 + 여유3
+    const deadlineBoardClock = formatClockMin(trainMin - 21); // 신호·승강장 6분 포함 마지노선
 
     const allBuses = (state.homeBusCache && Array.isArray(state.homeBusCache.buses)) ? state.homeBusCache.buses : [];
     const gtxBuses = allBuses.filter((b) => (b.tags || []).includes('gtx'));
@@ -844,7 +844,7 @@ function renderTrainBusPlanner(isLoading = false) {
     const candidates = [];
     gtxBuses.forEach((b) => {
       const walkMin = b.stop_walk_min || 3;
-      const rideMin = b.ride_min || HOME_BUS_RIDE_MIN[b.route] || 10;
+      const rideMin = b.ride_min || HOME_BUS_RIDE_MIN[b.route] || 17;
       const pushCand = (waitMin, isSecond, rawText) => {
         if (waitMin == null || waitMin < 0) return;
         const canReachStop = waitMin >= Math.max(0.5, walkMin - 1);
@@ -907,10 +907,10 @@ function renderTrainBusPlanner(isLoading = false) {
     if (diffMin > 65) {
       // Far future train (e.g. picked from 전체 시간표) -> Show exact stop-by-stop schedule guide
       const refRoutes = [
-        { no: '208', stop: '신일유토빌(옆)', walk: 3, ride: 6, lat: 37.208980, lng: 127.075250, note: '동탄역(서측) 2정거장 · 최단' },
-        { no: '7-1A', stop: '잎새지하차도', walk: 2, ride: 8, lat: 37.209439, lng: 127.071481, note: '149동 옆 · 동탄역(서측)' },
-        { no: 'H12', stop: '예당마을(중)', walk: 2, ride: 9, lat: 37.211022, lng: 127.072149, note: '중앙차로 · 동탄역(동측)' },
-        { no: '200 · 709-1 · 205 · 9', stop: '신일유토빌정문', walk: 3, ride: 10, lat: 37.208741, lng: 127.074931, note: '배차 가장 많음 · 동탄역(서측)' },
+        { no: '208', stop: '신일유토빌(옆)', walk: 3, ride: 12, lat: 37.208980, lng: 127.075250, note: '동탄역(서측) 2정거장 · 최단(신호 포함)' },
+        { no: '7-1A', stop: '잎새지하차도', walk: 2, ride: 15, lat: 37.209439, lng: 127.071481, note: '149동 옆 · 동탄역(서측 · 신호 포함)' },
+        { no: 'H12', stop: '예당마을(중)', walk: 2, ride: 16, lat: 37.211022, lng: 127.072149, note: '중앙차로 · 동탄역(동측 · 신호 포함)' },
+        { no: '200 · 709-1 · 205 · 9', stop: '신일유토빌정문', walk: 3, ride: 17, lat: 37.208741, lng: 127.074931, note: '배차 가장 많음 · 동탄역(서측 · 신호 포함)' },
       ];
       bodyHtml = `
         <div style="font-size:11.5px; color:#475569; margin-bottom:7px; line-height:1.45;">
@@ -967,10 +967,10 @@ function renderTrainBusPlanner(isLoading = false) {
         </div>`;
     } else {
       // Either train is too soon (<15m) or no live buses can make it
-      const nextOk = findNextCatchableTrain(tt, 20);
+      const nextOk = findNextCatchableTrain(tt, 28);
       const anyLive = gtxBuses.some((b) => b.has_arrival);
-      const reason = diffMin < 16
-        ? `이 열차(${trainTime})는 출발까지 ${diffMin}분 남아, 집에서 버스+동탄역 승강장 이동(최소 15~19분)으로 탑승이 어렵습니다.`
+      const reason = diffMin < 21
+        ? `이 열차(${trainTime})는 출발까지 ${diffMin}분 남아, 집에서 버스(신호 포함 12~20분)+동탄역 승강장 이동(6분)으로 탑승이 어렵습니다.`
         : (anyLive
             ? `현재 도착 예정인 집 앞 버스로는 ${trainTime} 열차 탑승이 어렵습니다.`
             : `현재 실시간 운행 중인 집 앞 동탄역 버스가 없습니다 (심야/배차 대기 중).`);
@@ -993,11 +993,11 @@ function renderTrainBusPlanner(isLoading = false) {
         <div class="train-plan-summary">
           <div class="train-plan-stat">
             <div class="train-plan-stat-lbl">집 출발 권장 시각</div>
-            <div class="train-plan-stat-val">${recLeaveClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(약 22분 전)</span></div>
+            <div class="train-plan-stat-val">${recLeaveClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(약 29분 전)</span></div>
           </div>
           <div class="train-plan-stat">
             <div class="train-plan-stat-lbl">정류장 탑승 마지노선</div>
-            <div class="train-plan-stat-val">${deadlineBoardClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(승강장 6분)</span></div>
+            <div class="train-plan-stat-val">${deadlineBoardClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(신호·승강장 포함)</span></div>
           </div>
         </div>
         ${bodyHtml}
