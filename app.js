@@ -55,6 +55,8 @@ let state = {
   gtxShowFull: false,
   homeBusFilter: 'smart', // smart | gtx | seoul | by_stop
   homeBusCache: null,
+  guseongTransferCache: null,
+  mapCollapsed: localStorage.getItem('homego_map_collapsed') === '1',
 };
 
 let leafletMap = null;
@@ -287,6 +289,25 @@ function panToCoord(lat, lng) {
   }
 }
 
+function applyMapCollapsedUI() {
+  const wrap = document.getElementById('mapWrap');
+  const lbl = document.getElementById('btnToggleMapLabel');
+  const btn = document.getElementById('btnToggleMap');
+  if (!wrap) return;
+  wrap.classList.toggle('hidden', state.mapCollapsed);
+  if (lbl) lbl.textContent = state.mapCollapsed ? '지도 펼치기' : '지도 접기';
+  if (btn) btn.classList.toggle('is-active', state.mapCollapsed);
+  if (!state.mapCollapsed) {
+    setTimeout(() => {
+      if (state.useKakao && kakaoMap) {
+        try { kakaoMap.relayout(); renderKakaoMarkers(); } catch (_) {}
+      } else if (leafletMap) {
+        try { leafletMap.invalidateSize(); renderLeafletMarkers(); } catch (_) {}
+      }
+    }, 60);
+  }
+}
+
 function updateDestUI() {
   const dest = getDest();
   document.querySelectorAll('.dest-tab').forEach((b) => {
@@ -302,6 +323,107 @@ function updateDestUI() {
   renderMap();
   fetchHomeBuses();
   fetchGtxGuide();
+  fetchGuseongTransfer();
+}
+
+function renderGuseongTransferUI() {
+  const autoCard = document.getElementById('guseongAutoCard');
+  const autoTitle = document.getElementById('guseongAutoTitle');
+  const autoBadge = document.getElementById('guseongAutoBadge');
+  const autoSub = document.getElementById('guseongAutoSub');
+  const autoList = document.getElementById('guseongAutoList');
+  const inlineBox = document.getElementById('gtxGuseongInline');
+
+  const d = state.guseongTransferCache;
+  if (!d || !d.ok) {
+    if (autoCard) autoCard.classList.add('hidden');
+    return;
+  }
+
+  const gBuses = Array.isArray(d.guseong_buses) ? d.guseong_buses : [];
+  const jBuses = Array.isArray(d.jukjeon_buses) ? d.jukjeon_buses : [];
+  const isDku = state.destId === 'dku_jukjeon';
+
+  // 1) Auto-promote banner at the VERY TOP when GPS approaches 구성역 (<= 3.2km) or 죽전역 (<= 1.6km)
+  if (autoCard && isDku && d.auto_triggered) {
+    autoCard.classList.remove('hidden');
+    const useJukjeon = d.near_jukjeon && (!d.near_guseong || (d.dist_jukjeon_m != null && d.dist_jukjeon_m < d.dist_guseong_m));
+    const list = useJukjeon ? jBuses : gBuses;
+    if (autoTitle) autoTitle.textContent = useJukjeon ? '죽전역 환승 버스 (단국대 방면)' : '구성역 도착 환승 버스 (단국대 방면)';
+    if (autoBadge) {
+      const distTxt = useJukjeon
+        ? `죽전역 ${d.dist_jukjeon_m < 1000 ? d.dist_jukjeon_m + 'm' : (d.dist_jukjeon_m / 1000).toFixed(1) + 'km'}`
+        : `구성역 ${d.dist_guseong_m < 1000 ? d.dist_guseong_m + 'm' : (d.dist_guseong_m / 1000).toFixed(1) + 'km'}`;
+      autoBadge.textContent = `${distTxt} · 자동 전환`;
+    }
+    if (autoSub) {
+      autoSub.textContent = useJukjeon
+        ? `죽전역 1번출구 실시간 도착 · ${d.updated_at} 기준 (3번출구 무료 셔틀 병행)`
+        : `구성역 3번출구(연원마을) 실시간 도착 · ${d.updated_at} 기준`;
+    }
+    if (autoList) {
+      const shown = list.filter((b) => b.has_arrival || b.route === '502' || b.route === '24').slice(0, 5);
+      autoList.innerHTML = shown.map(renderBusRowHtml).join('');
+    }
+  } else if (autoCard) {
+    autoCard.classList.add('hidden');
+  }
+
+  // 2) Always render live 구성역·죽전역 transfer bus strip inside the 단국대 GTX-A card
+  if (inlineBox && isDku) {
+    const pickG = gBuses.filter((b) => b.has_arrival || b.route === '502').slice(0, 3);
+    const pickJ = jBuses.filter((b) => b.has_arrival || b.route === '24').slice(0, 3);
+    const mkRow = (b) => {
+      const soon = b.has_arrival && b.arrival_sec <= 300;
+      return `
+        <div class="transfer-mini-row">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <span class="bus-no ${b.route === '502' || b.route === '24' || b.route === '720-3' ? 'is-blue' : ''}" style="min-width:48px; font-size:11.5px; padding:2px 6px;">${b.route}</span>
+            <div style="min-width:0;">
+              <div style="font-weight:800; color:#0f172a; font-size:11.5px;">${b.stop_short}</div>
+              <div style="font-size:10px; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${b.dest_label}</div>
+            </div>
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <div style="font-weight:900; font-size:12px; color:${soon ? '#dc2626' : '#065f46'};">${b.arrival_text}</div>
+            ${b.stops_away != null ? `<div style="font-size:9.5px; color:#64748b;">${b.stops_away}전</div>` : ''}
+          </div>
+        </div>`;
+    };
+    const distInfo = d.dist_guseong_m != null
+      ? `구성역까지 ${(d.dist_guseong_m / 1000).toFixed(1)}km · 접근 시 상단 자동 표시`
+      : '구성역 반경 3km 진입 시 상단 자동 표시';
+    inlineBox.innerHTML = `
+      <div class="transfer-mini-box">
+        <div class="transfer-mini-head">
+          <span>구성역 · 죽전역 실시간 연계 버스 (${d.updated_at})</span>
+          <span style="font-size:10px; font-weight:700; color:#047857;">${distInfo}</span>
+        </div>
+        <div class="transfer-mini-grid">
+          ${[...pickG, ...pickJ].map(mkRow).join('')}
+        </div>
+      </div>`;
+  }
+}
+
+async function fetchGuseongTransfer(forceRefresh = false) {
+  if (state.destId !== 'dku_jukjeon') {
+    const autoCard = document.getElementById('guseongAutoCard');
+    if (autoCard) autoCard.classList.add('hidden');
+    return;
+  }
+  const qs = new URLSearchParams();
+  if (state.myLat != null && state.myLng != null) {
+    qs.set('lat', state.myLat.toFixed(6));
+    qs.set('lng', state.myLng.toFixed(6));
+  }
+  if (forceRefresh) qs.set('refresh', 'true');
+  try {
+    const res = await fetch(`${API_BASE}/api/homego/guseong-transfer?${qs.toString()}`);
+    if (!res.ok) return;
+    state.guseongTransferCache = await res.json();
+    renderGuseongTransferUI();
+  } catch (_) {}
 }
 
 function busColorClass(b) {
@@ -507,12 +629,14 @@ async function fetchGtxGuide() {
         <div id="gtxFullTable" class="gtx-full-tt ${state.gtxShowFull ? '' : 'hidden'}">${hourlyHtml}</div>
       </div>
       <div class="gtx-steps">${stepsHtml}</div>
-      <div style="font-size:11px; color:#64748b; display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+      <div id="gtxGuseongInline"></div>
+      <div style="font-size:11px; color:#64748b; display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-top:8px;">
         <span>예상 소요: <strong style="color:#0f172a;">${g.est_total || ''}</strong></span>
         <span>${g.fare_note || ''}</span>
       </div>
       <div class="gtx-links">${linksHtml}</div>
     `;
+    renderGuseongTransferUI();
 
     bodyEl.querySelectorAll('.gtx-day-btn[data-day]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -599,6 +723,7 @@ async function fetchLocationContext(lat, lng) {
     renderNearbyAndRoutes();
     renderMap();
     fetchGtxGuide();
+    fetchGuseongTransfer();
   } catch (e) {
     document.getElementById('curAddress').textContent = `위도 ${lat.toFixed(4)}, 경도 ${lng.toFixed(4)}`;
     renderMap();
@@ -737,6 +862,16 @@ async function boot() {
   document.getElementById('btnPingDad').addEventListener('click', pingDad);
   document.getElementById('btnRefreshGps').addEventListener('click', requestGps);
   document.getElementById('btnRefreshHomeBus').addEventListener('click', () => fetchHomeBuses(true));
+  const toggleMapBtn = document.getElementById('btnToggleMap');
+  if (toggleMapBtn) {
+    toggleMapBtn.addEventListener('click', () => {
+      state.mapCollapsed = !state.mapCollapsed;
+      localStorage.setItem('homego_map_collapsed', state.mapCollapsed ? '1' : '0');
+      applyMapCollapsedUI();
+    });
+  }
+  applyMapCollapsedUI();
+
   const globalRefreshBtn = document.getElementById('btnGlobalRefresh');
   if (globalRefreshBtn) {
     globalRefreshBtn.addEventListener('click', async () => {
@@ -748,8 +883,8 @@ async function boot() {
           if (reg) reg.update().catch(() => {});
         }
         requestGps();
-        await Promise.all([fetchHomeBuses(true), fetchGtxGuide()]);
-        showToast('실시간 버스·GTX·위치 정보를 새로고침했습니다');
+        await Promise.all([fetchHomeBuses(true), fetchGtxGuide(), fetchGuseongTransfer(true)]);
+        showToast('실시간 버스·GTX·환승 정보를 새로고침했습니다');
       } finally {
         setTimeout(() => {
           globalRefreshBtn.classList.remove('is-spinning');
@@ -757,6 +892,24 @@ async function boot() {
         }, 400);
       }
     });
+  }
+
+  // Live proximity watcher: when riding GTX-A toward 구성역/죽전역, auto-refresh transfer buses every 30s
+  if (navigator.geolocation) {
+    let lastWatchTs = 0;
+    navigator.geolocation.watchPosition(
+      (pos) => {
+        state.myLat = pos.coords.latitude;
+        state.myLng = pos.coords.longitude;
+        const nowTs = Date.now();
+        if (nowTs - lastWatchTs > 28000 && state.destId === 'dku_jukjeon') {
+          lastWatchTs = nowTs;
+          fetchGuseongTransfer(true);
+        }
+      },
+      () => {},
+      { enableHighAccuracy: false, maximumAge: 20000, timeout: 15000 }
+    );
   }
   document.querySelectorAll('#homeBusFilterTabs .bus-pill-btn').forEach((btn) => {
     btn.addEventListener('click', () => {

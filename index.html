@@ -45,14 +45,38 @@
     .topbar-row { display: flex; align-items: center; justify-content: space-between; }
     .brand { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 16px; letter-spacing: -0.02em; }
     .sub-tag { font-size: 11px; font-weight: 700; color: var(--ink3); }
+    .hdr-actions { display: flex; align-items: center; gap: 6px; }
     .hdr-refresh {
       border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a;
-      font-size: 12px; font-weight: 800; padding: 6px 10px; border-radius: 10px;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11.5px; font-weight: 800; padding: 6px 9px; border-radius: 10px;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
     }
     .hdr-refresh:active { background: #e2e8f0; transform: scale(.96); }
+    .hdr-refresh.is-active { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
     .hdr-refresh.is-spinning svg { animation: hgSpin .7s linear infinite; }
     @keyframes hgSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .transfer-card {
+      border: 1.5px solid #34d399;
+      background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 50%);
+    }
+    .transfer-badge {
+      background: #059669; color: #fff; font-size: 10px; font-weight: 800;
+      padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+    }
+    .transfer-mini-box {
+      margin-top: 8px; padding: 8px 10px; border-radius: 11px;
+      background: #ecfdf5; border: 1px solid #a7f3d0;
+    }
+    .transfer-mini-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; font-weight: 800; color: #065f46; margin-bottom: 6px;
+    }
+    .transfer-mini-grid { display: flex; flex-direction: column; gap: 5px; }
+    .transfer-mini-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11.5px; background: #fff; border: 1px solid #d1fae5;
+      border-radius: 8px; padding: 6px 8px;
+    }
     .dest-tabs {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
       background: #f1f5f9; padding: 4px; border-radius: 13px;
@@ -272,10 +296,16 @@
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/></svg>
           <span>집 · 학교 길찾기</span>
         </div>
-        <button id="btnGlobalRefresh" class="hdr-refresh" type="button" aria-label="전체 새로고침">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-          <span>새로고침</span>
-        </button>
+        <div class="hdr-actions">
+          <button id="btnToggleMap" class="hdr-refresh" type="button" aria-label="지도 접기/펼치기">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>
+            <span id="btnToggleMapLabel">지도 접기</span>
+          </button>
+          <button id="btnGlobalRefresh" class="hdr-refresh" type="button" aria-label="전체 새로고침">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span>새로고침</span>
+          </button>
+        </div>
       </div>
       <div class="dest-tabs" role="tablist">
         <button class="dest-tab active" type="button" data-dest="dongtan_home">집</button>
@@ -284,7 +314,7 @@
       </div>
     </header>
 
-    <section class="map-wrap">
+    <section id="mapWrap" class="map-wrap">
       <div id="kakaoMap" class="hidden"></div>
       <div id="leafletMap"></div>
       <div class="map-badge"><span class="dot"></span><span id="mapEngineLabel">위치 찾는 중...</span></div>
@@ -301,6 +331,18 @@
     </section>
 
     <main class="sheet">
+      <!-- Auto-Promoted Guseong/Jukjeon Arrival Transfer Card (appears at top automatically when approaching 구성역/죽전역) -->
+      <div id="guseongAutoCard" class="card transfer-card hidden">
+        <div class="sec-title" style="margin-bottom:6px;">
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span id="guseongAutoTitle" style="color:#065f46; font-size:13.5px;">구성역 도착 환승 버스 (단국대 방면)</span>
+          </div>
+          <span id="guseongAutoBadge" class="transfer-badge">구성역 접근 중</span>
+        </div>
+        <div id="guseongAutoSub" style="font-size:11px; color:#047857; margin-bottom:7px;"></div>
+        <div id="guseongAutoList" class="bus-list"></div>
+      </div>
+
       <div class="card">
         <div class="loc-row">
           <div style="min-width:0; flex:1;">
@@ -395,6 +437,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
