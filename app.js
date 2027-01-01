@@ -737,6 +737,27 @@ async function boot() {
   document.getElementById('btnPingDad').addEventListener('click', pingDad);
   document.getElementById('btnRefreshGps').addEventListener('click', requestGps);
   document.getElementById('btnRefreshHomeBus').addEventListener('click', () => fetchHomeBuses(true));
+  const globalRefreshBtn = document.getElementById('btnGlobalRefresh');
+  if (globalRefreshBtn) {
+    globalRefreshBtn.addEventListener('click', async () => {
+      globalRefreshBtn.classList.add('is-spinning');
+      globalRefreshBtn.disabled = true;
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) reg.update().catch(() => {});
+        }
+        requestGps();
+        await Promise.all([fetchHomeBuses(true), fetchGtxGuide()]);
+        showToast('실시간 버스·GTX·위치 정보를 새로고침했습니다');
+      } finally {
+        setTimeout(() => {
+          globalRefreshBtn.classList.remove('is-spinning');
+          globalRefreshBtn.disabled = false;
+        }, 400);
+      }
+    });
+  }
   document.querySelectorAll('#homeBusFilterTabs .bus-pill-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.homeBusFilter = btn.dataset.bfilter || 'smart';
