@@ -3,26 +3,39 @@ const API_BASE = 'https://hub.chemplantstudio.com';
 const DEFAULT_DESTS = {
   dongtan_home: {
     id: 'dongtan_home',
-    label: '동탄 집',
+    label: '집',
+    emoji: '🏠',
     country: 'KR',
     lat: 37.209884,
     lng: 127.072195,
     name: '예당마을 롯데캐슬',
-    address: '경기도 화성시 동탄반석로 231 예당마을 롯데캐슬 149동',
+    address: '경기도 화성시 동탄반석로 231 예당마을 롯데캐슬',
     address_short: '경기도 화성시 동탄반석로 231',
-    nearby_hint: '예당마을 롯데캐슬 · 서동탄역/동탄역 인근',
+    nearby_hint: '예당마을 롯데캐슬 · 서동탄역 / 동탄역 인근',
   },
-  tokyo_stay: {
-    id: 'tokyo_stay',
-    label: '도쿄 숙소',
-    country: 'JP',
-    lat: 35.701687,
-    lng: 139.720810,
-    name: 'エクラン早稲田夏目坂',
-    address: '〒162-0056 東京都新宿区若松町36-25 エクラン早稲田夏目坂',
-    address_ko: '에크란 와세다 나츠메자카 (도쿄 신주쿠구 와카마츠초 36-25)',
-    address_short: '東京都新宿区若松町36-25',
-    nearby_hint: '오에도선 와카마츠카와다역 도보 5분 · 토자이선 와세다역 도보 7분',
+  swu: {
+    id: 'swu',
+    label: '서울여대',
+    emoji: '🎓',
+    country: 'KR',
+    lat: 37.626145,
+    lng: 127.093020,
+    name: '서울여자대학교',
+    address: '서울 노원구 화랑로 621 서울여자대학교',
+    address_short: '서울 노원구 화랑로 621',
+    nearby_hint: '6호선 화랑대역 / 태릉입구역 인근',
+  },
+  dku_jukjeon: {
+    id: 'dku_jukjeon',
+    label: '단국대 죽전',
+    emoji: '🎓',
+    country: 'KR',
+    lat: 37.323461,
+    lng: 127.125506,
+    name: '단국대학교 죽전캠퍼스',
+    address: '경기 용인시 수지구 죽전로 152 단국대학교 죽전캠퍼스',
+    address_short: '경기 용인시 수지구 죽전로 152',
+    nearby_hint: '수인분당선 죽전역 인근 · 정문 기준',
   },
 };
 
@@ -38,7 +51,6 @@ let state = {
   nearby: [],
   routes: [],
   who: localStorage.getItem('homego_who') || '첫째',
-  autoSwitchedCountry: false,
 };
 
 let leafletMap = null;
@@ -121,8 +133,7 @@ function initKakao() {
 }
 
 function renderMap() {
-  const dest = getDest();
-  const shouldUseKakao = dest.country === 'KR' && state.kakaoReady;
+  const shouldUseKakao = state.kakaoReady;
   state.useKakao = shouldUseKakao;
 
   const kEl = document.getElementById('kakaoMap');
@@ -139,7 +150,7 @@ function renderMap() {
     lEl.classList.remove('hidden');
     initLeaflet();
     setTimeout(() => leafletMap && leafletMap.invalidateSize(), 60);
-    setEngineLabel(dest.country === 'JP' ? '도쿄 지도 · OpenStreetMap' : '지도 · OpenStreetMap');
+    setEngineLabel('지도 · OpenStreetMap');
     renderLeafletMarkers();
   }
 }
@@ -159,7 +170,7 @@ function renderKakaoMarkers() {
   const homePos = new window.kakao.maps.LatLng(dest.lat, dest.lng);
   const homeOverlay = new window.kakao.maps.CustomOverlay({
     position: homePos,
-    content: `<div class="home-pin">🏠 ${dest.label}</div>`,
+    content: `<div class="home-pin">${dest.emoji || '📍'} ${dest.label}</div>`,
     yAnchor: 1.15,
   });
   homeOverlay.setMap(kakaoMap);
@@ -202,7 +213,7 @@ function renderKakaoMarkers() {
 
   if (state.myLat != null) {
     const km = haversineKm(state.myLat, state.myLng, dest.lat, dest.lng);
-    if (km < 80) {
+    if (km < 90) {
       kakaoMap.setBounds(bounds, 48, 30, 30, 30);
     } else {
       kakaoMap.setCenter(new window.kakao.maps.LatLng(state.myLat, state.myLng));
@@ -224,12 +235,11 @@ function renderLeafletMarkers() {
 
   const homeIcon = L.divIcon({
     className: '',
-    html: `<div class="home-pin">🏠 ${dest.label}</div>`,
-    iconSize: [90, 26],
-    iconAnchor: [45, 26],
+    html: `<div class="home-pin">${dest.emoji || '📍'} ${dest.label}</div>`,
+    iconSize: [96, 26],
+    iconAnchor: [48, 26],
   });
-  const hm = L.marker([dest.lat, dest.lng], { icon: homeIcon }).addTo(leafletMap);
-  leafletLayers.push(hm);
+  leafletLayers.push(L.marker([dest.lat, dest.lng], { icon: homeIcon }).addTo(leafletMap));
 
   if (state.myLat != null && state.myLng != null) {
     pts.push([state.myLat, state.myLng]);
@@ -239,8 +249,7 @@ function renderLeafletMarkers() {
       iconSize: [16, 16],
       iconAnchor: [8, 8],
     });
-    const mm = L.marker([state.myLat, state.myLng], { icon: meIcon }).addTo(leafletMap);
-    leafletLayers.push(mm);
+    leafletLayers.push(L.marker([state.myLat, state.myLng], { icon: meIcon }).addTo(leafletMap));
 
     const km = haversineKm(state.myLat, state.myLng, dest.lat, dest.lng);
     if (km < 120) {
@@ -281,9 +290,8 @@ function updateDestUI() {
   document.querySelectorAll('.dest-tab').forEach((b) => {
     b.classList.toggle('active', b.dataset.dest === state.destId);
   });
-  document.getElementById('destHint').textContent = `목적지: ${dest.address_ko || dest.address}`;
-  document.getElementById('koreaCtas').classList.toggle('hidden', dest.country !== 'KR');
-  document.getElementById('tokyoCtas').classList.toggle('hidden', dest.country !== 'JP');
+  document.getElementById('destHint').textContent = `목적지: ${dest.address}`;
+  document.getElementById('kakaoBtnLabel').textContent = `🚌 카카오맵으로 ${dest.label} 가기`;
   if (state.myLat != null) {
     const km = haversineKm(state.myLat, state.myLng, dest.lat, dest.lng);
     document.getElementById('distBadge').textContent =
@@ -347,12 +355,6 @@ async function fetchLocationContext(lat, lng) {
     state.myAddress = data.address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     state.nearby = Array.isArray(data.nearby) ? data.nearby : [];
     state.routes = Array.isArray(data.routes) ? data.routes : [];
-
-    if (!state.autoSwitchedCountry && data.detected_country === 'JP') {
-      state.autoSwitchedCountry = true;
-      state.destId = 'tokyo_stay';
-      updateDestUI();
-    }
 
     document.getElementById('curAddress').textContent = state.myAddress;
     const dest = getDest();
@@ -477,7 +479,6 @@ async function boot() {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
-  // Bind UI events
   document.querySelectorAll('.dest-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.destId = btn.dataset.dest;
@@ -497,14 +498,7 @@ async function boot() {
 
   document.getElementById('btnKakaoTransit').addEventListener('click', openKakaoTransit);
   document.getElementById('btnNaverTransit').addEventListener('click', openNaverTransit);
-  document.getElementById('btnGoogleTransitKr').addEventListener('click', openGoogleTransit);
-  document.getElementById('btnGoogleTransitJp').addEventListener('click', openGoogleTransit);
-  document.getElementById('btnShowTaxiCard').addEventListener('click', () => {
-    document.getElementById('taxiModal').classList.remove('hidden');
-  });
-  document.getElementById('btnCloseTaxi').addEventListener('click', () => {
-    document.getElementById('taxiModal').classList.add('hidden');
-  });
+  document.getElementById('btnGoogleTransit').addEventListener('click', openGoogleTransit);
   document.getElementById('btnPingDad').addEventListener('click', pingDad);
   document.getElementById('btnRefreshGps').addEventListener('click', requestGps);
   document.getElementById('btnRecenter').addEventListener('click', () => {
@@ -522,7 +516,6 @@ async function boot() {
     }
   });
 
-  // Load config & Kakao JS SDK
   try {
     const res = await fetch(`${API_BASE}/api/homego/config`);
     if (res.ok) {
