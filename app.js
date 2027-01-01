@@ -53,7 +53,8 @@ let state = {
   who: localStorage.getItem('homego_who') || '첫째',
   gtxDayType: null,
   gtxShowFull: false,
-  homeBusShowAll: false,
+  homeBusFilter: 'smart', // smart | gtx | seoul | by_stop
+  homeBusCache: null,
 };
 
 let leafletMap = null;
@@ -304,84 +305,131 @@ function updateDestUI() {
 }
 
 function busColorClass(b) {
-  if (b.route === 'H12') return 'is-purple';
-  const lt = String(b.line_type_label || '');
-  if (lt.includes('광역') || lt.includes('직행') || b.route.startsWith('M') || ['4403', '4108', '8501', '8502', '1552', '6012'].includes(b.route)) {
-    return 'is-red';
-  }
-  if (b.route === '720-3') return 'is-blue';
+  const tags = b.tags || [];
+  if (tags.includes('gtx')) return 'is-purple';
+  if (tags.includes('dku')) return 'is-blue';
+  if (tags.includes('seoul')) return 'is-red';
   return '';
+}
+
+function renderBusRowHtml(b) {
+  const soon = b.has_arrival && typeof b.arrival_sec === 'number' && b.arrival_sec <= 300;
+  const metaParts = [];
+  if (b.stops_away != null) metaParts.push(`${b.stops_away}정거장 전`);
+  if (b.seat_text) metaParts.push(b.seat_text);
+  const nextLine = b.next_arrival_text
+    ? `다음 ${b.next_arrival_text}${b.next_seat_text ? ' · ' + b.next_seat_text : ''}`
+    : (b.has_arrival ? '' : '현재 대기/미운행');
+  return `
+    <div class="bus-row ${b.has_arrival ? '' : 'is-empty'}" data-slat="${b.stop_lat}" data-slng="${b.stop_lng}" data-sname="${b.stop_short}">
+      <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
+        <span class="bus-no ${busColorClass(b)}">${b.route.replace(' (출근)', '')}</span>
+        <div style="min-width:0; flex:1;">
+          <div><span class="bus-stop-tag">${b.stop_short} · 도보 ${b.stop_walk_min}분</span></div>
+          <div class="bus-role">→ ${b.dest_label}</div>
+          ${nextLine ? `<div class="bus-next">${nextLine}</div>` : ''}
+        </div>
+      </div>
+      <div style="flex-shrink:0;">
+        <div class="bus-arr ${soon ? 'is-soon' : ''}">${b.arrival_text}</div>
+        ${metaParts.length ? `<div class="bus-meta">${metaParts.join(' · ')}</div>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderHomeBusList() {
+  const listEl = document.getElementById('homeBusList');
+  const subEl = document.getElementById('homeBusSub');
+  const data = state.homeBusCache;
+  if (!listEl || !data) return;
+
+  document.querySelectorAll('#homeBusFilterTabs .bus-pill-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.bfilter === state.homeBusFilter);
+  });
+
+  const allBuses = Array.isArray(data.buses) ? data.buses : [];
+  const stops = Array.isArray(data.stops) ? data.stops : [];
+  const f = state.homeBusFilter;
+
+  if (subEl) {
+    const labelMap = {
+      smart: state.destId === 'dku_jukjeon'
+        ? '단국대·동탄역(GTX) 추천 버스 (정류장 탭하면 지도 이동)'
+        : (state.destId === 'swu' ? '강남·동탄역(GTX) 추천 버스 (정류장 탭하면 지도 이동)' : '집 앞 4개 정류장 도착 빠른 순'),
+      gtx: '동탄역(GTX) 가는 버스 모음 · 잎새지하차도 / 신일유토빌 / 예당마을(중)',
+      seoul: '강남·서울역·판교 광역버스 · 예당마을(중) / 잎새지하차도',
+      by_stop: '집 앞 4개 정류장별 전체 노선 실시간 현황',
+    };
+    subEl.textContent = `${labelMap[f] || ''} · ${data.updated_at || ''} 기준`;
+  }
+
+  let html = '';
+  if (f === 'by_stop') {
+    html = stops.map((st) => {
+      const sBuses = allBuses.filter((b) => b.stop_id === st.id);
+      if (!sBuses.length) return '';
+      return `
+        <div style="margin-top:4px; margin-bottom:2px; font-size:11.5px; font-weight:800; color:#1e3a8a; display:flex; justify-content:space-between; align-items:center;">
+          <span>${st.name} (도보 ${st.walk_min}분)</span>
+          <span style="font-size:10px; font-weight:600; color:#64748b;">${st.dir_note}</span>
+        </div>
+        ${sBuses.map(renderBusRowHtml).join('')}
+      `;
+    }).join('');
+  } else {
+    let filtered = allBuses;
+    if (f === 'gtx') {
+      filtered = allBuses.filter((b) => (b.tags || []).includes('gtx'));
+    } else if (f === 'seoul') {
+      filtered = allBuses.filter((b) => (b.tags || []).includes('seoul'));
+    } else {
+      // smart: tailored to active destination tab
+      if (state.destId === 'dku_jukjeon') {
+        filtered = allBuses.filter((b) => (b.tags || []).some((t) => t === 'gtx' || t === 'dku'));
+      } else if (state.destId === 'swu') {
+        filtered = allBuses.filter((b) => (b.tags || []).some((t) => t === 'seoul' || t === 'gtx'));
+        const arriving = filtered.filter((b) => b.has_arrival);
+        const keyGtx = filtered.filter((b) => (b.tags || []).includes('gtx'));
+        const merged = [];
+        const seen = new Set();
+        [...arriving, ...keyGtx].forEach((b) => {
+          const k = `${b.stop_id}:${b.route}`;
+          if (!seen.has(k)) { seen.add(k); merged.push(b); }
+        });
+        filtered = merged.slice(0, 8);
+      } else {
+        filtered = allBuses.filter((b) => b.has_arrival).slice(0, 8);
+      }
+    }
+    html = filtered.length
+      ? filtered.map(renderBusRowHtml).join('')
+      : `<div style="font-size:12px; color:#64748b; padding:6px 2px;">현재 운행 중인 도착정보가 없습니다. '정류장별 전체'를 확인해 주세요.</div>`;
+  }
+
+  listEl.innerHTML = html;
+  listEl.querySelectorAll('.bus-row[data-slat]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const lat = parseFloat(row.dataset.slat);
+      const lng = parseFloat(row.dataset.slng);
+      const nm = row.dataset.sname || '';
+      if (lat && lng) {
+        panToCoord(lat, lng);
+        showToast(`${nm} 정류장 위치로 이동했습니다`);
+      }
+    });
+  });
 }
 
 async function fetchHomeBuses(forceRefresh = false) {
   const listEl = document.getElementById('homeBusList');
-  const subEl = document.getElementById('homeBusSub');
-  const modeBtn = document.getElementById('btnHomeBusMode');
   if (!listEl) return;
-
   try {
     const qs = new URLSearchParams({ dest: state.destId });
     if (forceRefresh) qs.set('refresh', 'true');
     const res = await fetch(`${API_BASE}/api/homego/home-buses?${qs.toString()}`);
     if (!res.ok) throw new Error('bus api error');
-    const data = await res.json();
-    const allBuses = Array.isArray(data.buses) ? data.buses : [];
-
-    if (subEl) {
-      subEl.textContent = `${data.direction || ''} · ${data.updated_at || ''} 기준`;
-    }
-    if (modeBtn) {
-      modeBtn.textContent = state.homeBusShowAll ? '핵심만 보기' : `전체 보기 (${allBuses.length})`;
-      modeBtn.classList.toggle('active', state.homeBusShowAll);
-    }
-
-    let shown = allBuses;
-    if (!state.homeBusShowAll) {
-      const arriving = allBuses.filter((b) => b.has_arrival);
-      const mustKeep = allBuses.filter((b) => {
-        if (state.destId === 'dku_jukjeon') return ['H12', '720-3', '708', '712'].includes(b.route);
-        if (state.destId === 'swu') return ['M4403', '4403', 'H12', '4108', '8502'].includes(b.route);
-        return ['H12', '720-3', '708', 'M4403', '4108'].includes(b.route);
-      });
-      const seen = new Set();
-      shown = [];
-      [...arriving, ...mustKeep].forEach((b) => {
-        if (!seen.has(b.route)) {
-          seen.add(b.route);
-          shown.push(b);
-        }
-      });
-      shown = shown.slice(0, 7);
-    }
-
-    if (!shown.length) {
-      listEl.innerHTML = `<div style="font-size:12px; color:#64748b; padding:6px 2px;">현재 운행 중인 버스 도착정보가 없습니다.</div>`;
-      return;
-    }
-
-    listEl.innerHTML = shown.map((b) => {
-      const soon = b.has_arrival && typeof b.arrival_sec === 'number' && b.arrival_sec <= 300;
-      const metaParts = [];
-      if (b.stops_away != null) metaParts.push(`${b.stops_away}정거장 전`);
-      if (b.seat_text) metaParts.push(b.seat_text);
-      const nextLine = b.next_arrival_text
-        ? `다음 ${b.next_arrival_text}${b.next_seat_text ? ' · ' + b.next_seat_text : ''}`
-        : (b.has_arrival ? '' : '현재 대기/미운행');
-      return `
-        <div class="bus-row ${b.has_arrival ? '' : 'is-empty'}">
-          <div style="display:flex; align-items:center; gap:9px; min-width:0;">
-            <span class="bus-no ${busColorClass(b)}">${b.route}</span>
-            <div style="min-width:0;">
-              <div class="bus-role">${b.role}</div>
-              ${nextLine ? `<div class="bus-next">${nextLine}</div>` : ''}
-            </div>
-          </div>
-          <div style="flex-shrink:0;">
-            <div class="bus-arr ${soon ? 'is-soon' : ''}">${b.arrival_text}</div>
-            ${metaParts.length ? `<div class="bus-meta">${metaParts.join(' · ')}</div>` : ''}
-          </div>
-        </div>`;
-    }).join('');
+    state.homeBusCache = await res.json();
+    renderHomeBusList();
   } catch (e) {
     listEl.innerHTML = `<div style="font-size:12px; color:#64748b; padding:6px 2px;">집 앞 버스 정보를 불러오지 못했습니다. 새로고침을 눌러주세요.</div>`;
   }
@@ -689,9 +737,11 @@ async function boot() {
   document.getElementById('btnPingDad').addEventListener('click', pingDad);
   document.getElementById('btnRefreshGps').addEventListener('click', requestGps);
   document.getElementById('btnRefreshHomeBus').addEventListener('click', () => fetchHomeBuses(true));
-  document.getElementById('btnHomeBusMode').addEventListener('click', () => {
-    state.homeBusShowAll = !state.homeBusShowAll;
-    fetchHomeBuses(false);
+  document.querySelectorAll('#homeBusFilterTabs .bus-pill-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.homeBusFilter = btn.dataset.bfilter || 'smart';
+      renderHomeBusList();
+    });
   });
   document.getElementById('btnRecenter').addEventListener('click', () => {
     if (state.myLat != null) panToCoord(state.myLat, state.myLng);
