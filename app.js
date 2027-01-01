@@ -170,7 +170,7 @@ function renderKakaoMarkers() {
   const homePos = new window.kakao.maps.LatLng(dest.lat, dest.lng);
   const homeOverlay = new window.kakao.maps.CustomOverlay({
     position: homePos,
-    content: `<div class="home-pin">${dest.emoji || '📍'} ${dest.label}</div>`,
+    content: `<div class="home-pin">${dest.label}</div>`,
     yAnchor: 1.15,
   });
   homeOverlay.setMap(kakaoMap);
@@ -201,10 +201,9 @@ function renderKakaoMarkers() {
   state.nearby.slice(0, 4).forEach((st) => {
     if (!st.lat || !st.lng) return;
     const p = new window.kakao.maps.LatLng(st.lat, st.lng);
-    const badge = st.kind === 'subway' ? '🚇' : '🚏';
     const ov = new window.kakao.maps.CustomOverlay({
       position: p,
-      content: `<div style="background:#fff;border:1.5px solid #2563eb;border-radius:999px;padding:2px 6px;font-size:10.5px;font-weight:800;color:#1e3a8a;box-shadow:0 2px 6px rgba(0,0,0,.15);white-space:nowrap;">${badge} ${st.name.slice(0, 10)}</div>`,
+      content: `<div style="background:#fff;border:1.5px solid #2563eb;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:800;color:#1e3a8a;box-shadow:0 2px 6px rgba(0,0,0,.15);white-space:nowrap;">${st.name.slice(0, 11)}</div>`,
       yAnchor: 1.2,
     });
     ov.setMap(kakaoMap);
@@ -235,7 +234,7 @@ function renderLeafletMarkers() {
 
   const homeIcon = L.divIcon({
     className: '',
-    html: `<div class="home-pin">${dest.emoji || '📍'} ${dest.label}</div>`,
+    html: `<div class="home-pin">${dest.label}</div>`,
     iconSize: [96, 26],
     iconAnchor: [48, 26],
   });
@@ -267,10 +266,9 @@ function renderLeafletMarkers() {
 
   state.nearby.slice(0, 4).forEach((st) => {
     if (!st.lat || !st.lng) return;
-    const badge = st.kind === 'subway' ? '🚇' : '🚏';
     const ic = L.divIcon({
       className: '',
-      html: `<div style="background:#fff;border:1.5px solid #2563eb;border-radius:999px;padding:2px 6px;font-size:10.5px;font-weight:800;color:#1e3a8a;box-shadow:0 2px 6px rgba(0,0,0,.15);white-space:nowrap;">${badge} ${st.name.slice(0, 10)}</div>`,
+      html: `<div style="background:#fff;border:1.5px solid #2563eb;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:800;color:#1e3a8a;box-shadow:0 2px 6px rgba(0,0,0,.15);white-space:nowrap;">${st.name.slice(0, 11)}</div>`,
     });
     leafletLayers.push(L.marker([st.lat, st.lng], { icon: ic }).addTo(leafletMap));
   });
@@ -291,7 +289,7 @@ function updateDestUI() {
     b.classList.toggle('active', b.dataset.dest === state.destId);
   });
   document.getElementById('destHint').textContent = `목적지: ${dest.address}`;
-  document.getElementById('kakaoBtnLabel').textContent = `🚌 카카오맵으로 ${dest.label} 가기`;
+  document.getElementById('kakaoBtnLabel').textContent = `카카오맵으로 ${dest.label} 가기`;
   if (state.myLat != null) {
     const km = haversineKm(state.myLat, state.myLng, dest.lat, dest.lng);
     document.getElementById('distBadge').textContent =
