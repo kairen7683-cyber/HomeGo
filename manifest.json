@@ -1,0 +1,25 @@
+{
+  "name": "집으로 가기 (HomeGo)",
+  "short_name": "집으로",
+  "description": "현재 위치에서 동탄 집·도쿄 숙소까지 원터치 대중교통 길찾기 & 아빠 위치 공유",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

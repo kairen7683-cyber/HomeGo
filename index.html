@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="집으로" />
+  <title>집으로 가기 · HomeGo</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --ink2: #475569;
+      --ink3: #64748b;
+      --line: #e2e8f0;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --kakao: #fee500;
+      --kakao-ink: #191919;
+      --naver: #03c75a;
+      --green: #059669;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    .app-shell {
+      display: flex; flex-direction: column; height: 100dvh; max-width: 520px;
+      margin: 0 auto; background: var(--bg); overflow: hidden;
+    }
+    /* Top Header */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      background: var(--card); border-bottom: 1px solid var(--line); z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 7px; font-weight: 800; font-size: 16px; letter-spacing: -0.02em; }
+    .dest-tabs {
+      display: flex; background: #f1f5f9; padding: 3px; border-radius: 999px; gap: 2px;
+    }
+    .dest-tab {
+      border: none; background: transparent; color: var(--ink2); font-weight: 700;
+      font-size: 12.5px; padding: 6px 11px; border-radius: 999px; cursor: pointer; transition: all .15s;
+    }
+    .dest-tab.active {
+      background: var(--blue); color: #fff; box-shadow: 0 2px 6px rgba(37,99,235,.28);
+    }
+
+    /* Map Container */
+    .map-wrap {
+      position: relative; height: 40dvh; min-height: 230px; flex-shrink: 0;
+      background: #dbeafe; overflow: hidden;
+    }
+    #kakaoMap, #leafletMap {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+    }
+    .hidden { display: none !important; }
+    .map-badge {
+      position: absolute; top: 10px; left: 10px; z-index: 500;
+      background: rgba(15,23,42,.82); color: #fff; font-size: 11px; font-weight: 700;
+      padding: 5px 10px; border-radius: 999px; backdrop-filter: blur(6px);
+      display: flex; align-items: center; gap: 5px;
+    }
+    .map-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; }
+    .map-fabs {
+      position: absolute; right: 10px; bottom: 12px; z-index: 500;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .fab {
+      border: none; background: #fff; color: var(--ink); font-weight: 700; font-size: 12px;
+      padding: 9px 12px; border-radius: 12px; box-shadow: 0 3px 12px rgba(15,23,42,.18);
+      cursor: pointer; display: flex; align-items: center; gap: 5px;
+    }
+    .fab:active { transform: scale(.96); }
+
+    /* Bottom Sheet Content */
+    .sheet {
+      flex: 1; overflow-y: auto; padding: 12px 14px calc(18px + env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    .card {
+      background: var(--card); border-radius: 16px; padding: 13px 14px;
+      border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(15,23,42,.04);
+    }
+    .loc-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .loc-label { font-size: 11px; font-weight: 700; color: var(--blue); margin-bottom: 3px; }
+    .loc-addr { font-size: 14.5px; font-weight: 800; line-height: 1.35; word-break: keep-all; }
+    .loc-dist {
+      flex-shrink: 0; text-align: right; background: var(--blue-soft); color: var(--blue);
+      padding: 6px 10px; border-radius: 12px; font-size: 12px; font-weight: 800;
+    }
+    .dest-sub { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--ink2); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .copy-mini {
+      border: 1px solid var(--line); background: #f8fafc; color: var(--ink2); font-size: 11px;
+      font-weight: 700; padding: 4px 8px; border-radius: 8px; cursor: pointer; flex-shrink: 0;
+    }
+
+    /* Primary Transit Buttons */
+    .cta-grid { display: flex; flex-direction: column; gap: 8px; }
+    .cta-btn {
+      width: 100%; border: none; border-radius: 14px; padding: 14px 16px;
+      font-size: 15px; font-weight: 800; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between;
+      text-decoration: none; transition: transform .12s;
+    }
+    .cta-btn:active { transform: scale(.98); }
+    .cta-kakao { background: var(--kakao); color: var(--kakao-ink); box-shadow: 0 3px 10px rgba(254,229,0,.35); }
+    .cta-naver { background: var(--naver); color: #fff; box-shadow: 0 3px 10px rgba(3,199,90,.25); }
+    .cta-google { background: var(--blue); color: #fff; box-shadow: 0 3px 10px rgba(37,99,235,.28); }
+    .cta-taxi { background: #1e293b; color: #fff; }
+    .cta-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .cta-sub {
+      border: 1px solid var(--line); background: #fff; color: var(--ink);
+      border-radius: 12px; padding: 11px 10px; font-size: 13px; font-weight: 800;
+      text-align: center; cursor: pointer; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .cta-sub:active { background: #f1f5f9; }
+
+    /* Nearby Stops & Routes */
+    .sec-title { font-size: 12.5px; font-weight: 800; color: var(--ink2); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+    .stop-list { display: flex; flex-direction: column; gap: 7px; }
+    .stop-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 10px; border-radius: 11px; background: #f8fafc; border: 1px solid #e2e8f0; cursor: pointer;
+    }
+    .stop-item:active { background: #eff6ff; }
+    .stop-pill {
+      font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 6px; flex-shrink: 0;
+    }
+    .pill-subway { background: #dbeafe; color: #1d4ed8; }
+    .pill-bus { background: #dcfce7; color: #15803d; }
+    .stop-name { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+    .stop-sub { font-size: 11px; color: var(--ink3); }
+    .stop-walk { font-size: 12px; font-weight: 800; color: var(--blue); flex-shrink: 0; text-align: right; }
+
+    /* Dad Safety Bar */
+    .dad-card {
+      background: linear-gradient(135deg, #eff6ff, #ecfdf5); border: 1px solid #bfdbfe;
+    }
+    .who-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .who-chip {
+      border: 1px solid #cbd5e1; background: #fff; color: var(--ink2); font-size: 12px; font-weight: 700;
+      padding: 5px 11px; border-radius: 999px; cursor: pointer;
+    }
+    .who-chip.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .dad-btn {
+      width: 100%; border: none; border-radius: 13px; padding: 13px;
+      background: #0f172a; color: #fff; font-size: 14.5px; font-weight: 800; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 7px;
+    }
+    .dad-btn:disabled { opacity: .6; }
+
+    /* Full-screen Taxi Japanese Card Modal */
+    .taxi-modal {
+      position: fixed; inset: 0; z-index: 9999; background: #0f172a; color: #fff;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: calc(24px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom));
+    }
+    .taxi-jp-title { font-size: 16px; color: #93c5fd; font-weight: 700; margin-bottom: 12px; }
+    .taxi-jp-name { font-size: 30px; font-weight: 900; line-height: 1.25; margin-bottom: 16px; color: #fef08a; }
+    .taxi-jp-addr { font-size: 23px; font-weight: 800; line-height: 1.45; margin-bottom: 18px; }
+    .taxi-jp-note { font-size: 16px; color: #cbd5e1; line-height: 1.5; background: rgba(255,255,255,.08); padding: 14px; border-radius: 14px; }
+    .taxi-close {
+      width: 100%; border: none; background: #fff; color: #0f172a; font-size: 16px;
+      font-weight: 900; padding: 15px; border-radius: 14px; cursor: pointer;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      background: rgba(15,23,42,.92); color: #fff; font-size: 13px; font-weight: 700;
+      padding: 10px 16px; border-radius: 999px; z-index: 10000; white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(0,0,0,.25); transition: opacity .2s;
+    }
+
+    /* Pulsing User Dot */
+    .me-dot {
+      width: 16px; height: 16px; border-radius: 50%; background: #2563eb;
+      border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37,99,235,.28);
+    }
+    .home-pin {
+      background: #ef4444; color: #fff; font-weight: 800; font-size: 12px;
+      padding: 4px 9px; border-radius: 999px; border: 2px solid #fff;
+      box-shadow: 0 3px 10px rgba(239,68,68,.4); white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">🏠 집으로 가기</div>
+      <div class="dest-tabs" role="tablist">
+        <button id="tabDongtan" class="dest-tab active" type="button" data-dest="dongtan_home">🏠 동탄 집</button>
+        <button id="tabTokyo" class="dest-tab" type="button" data-dest="tokyo_stay">🇯🇵 도쿄 숙소</button>
+      </div>
+    </header>
+
+    <section class="map-wrap">
+      <div id="kakaoMap" class="hidden"></div>
+      <div id="leafletMap"></div>
+      <div class="map-badge"><span class="dot"></span><span id="mapEngineLabel">위치 찾는 중...</span></div>
+      <div class="map-fabs">
+        <button id="btnRecenter" class="fab" type="button">🎯 내 위치</button>
+        <button id="btnFitBoth" class="fab" type="button">🗺️ 전체 보기</button>
+      </div>
+    </section>
+
+    <main class="sheet">
+      <!-- Current Location + Target Card -->
+      <div class="card">
+        <div class="loc-row">
+          <div style="min-width:0; flex:1;">
+            <div class="loc-label">📍 현재 내 위치</div>
+            <div id="curAddress" class="loc-addr">GPS 위치를 확인하고 있습니다...</div>
+          </div>
+          <div id="distBadge" class="loc-dist">계산 중</div>
+        </div>
+        <div class="dest-sub">
+          <span id="destHint">목적지: 경기도 화성시 동탄반석로 231 예당마을 롯데캐슬</span>
+          <button id="btnCopyAddr" class="copy-mini" type="button">주소 복사</button>
+        </div>
+      </div>
+
+      <!-- Primary Transit Navigation Buttons -->
+      <div class="card">
+        <div class="sec-title">
+          <span>🚌 대중교통으로 바로 가기 (주소 입력 없이 원터치)</span>
+        </div>
+        <div id="koreaCtas" class="cta-grid">
+          <button id="btnKakaoTransit" class="cta-btn cta-kakao" type="button">
+            <span>🚌 카카오맵 대중교통 길찾기</span><span>바로 실행 →</span>
+          </button>
+          <div class="cta-row-2">
+            <button id="btnNaverTransit" class="cta-sub" type="button" style="border-color:#86efac; color:#047857;">🗺️ 네이버지도</button>
+            <button id="btnGoogleTransitKr" class="cta-sub" type="button" style="border-color:#bfdbfe; color:#1d4ed8;">🌐 구글맵</button>
+          </div>
+        </div>
+        <div id="tokyoCtas" class="cta-grid hidden">
+          <button id="btnGoogleTransitJp" class="cta-btn cta-google" type="button">
+            <span>🚇 구글맵으로 도쿄 숙소 가기</span><span>전철·버스 →</span>
+          </button>
+          <button id="btnShowTaxiCard" class="cta-btn cta-taxi" type="button">
+            <span>🚕 택시 기사님께 일본어 주소 보여주기</span><span>큰 화면 →</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional In-App Transit Routes (shown when ODsay/Google API enabled) -->
+      <div id="inAppRoutesCard" class="card hidden">
+        <div class="sec-title"><span>✨ 추천 대중교통 경로</span><span id="routeCountBadge"></span></div>
+        <div id="inAppRoutesList" class="stop-list"></div>
+      </div>
+
+      <!-- Nearby Stations / Bus Stops -->
+      <div class="card">
+        <div class="sec-title">
+          <span>🚏 내 주변 가까운 역 · 정류장</span>
+          <button id="btnRefreshGps" class="copy-mini" type="button">새로고침</button>
+        </div>
+        <div id="nearbyList" class="stop-list">
+          <div style="font-size:12.5px; color:#64748b; padding:6px 2px;">현재 위치 주변 지하철역과 버스정류장을 찾는 중...</div>
+        </div>
+      </div>
+
+      <!-- Dad Location Ping Card -->
+      <div class="card dad-card">
+        <div class="sec-title" style="color:#1e3a8a;"><span>🛡️ 아빠 안심 알림 (텔레그램 즉시 전송)</span></div>
+        <div class="who-row">
+          <span style="font-size:12px; font-weight:700; color:#475569;">보내는 사람:</span>
+          <button type="button" class="who-chip active" data-who="첫째">첫째</button>
+          <button type="button" class="who-chip" data-who="둘째">둘째</button>
+          <button type="button" class="who-chip" data-who="우리 가족">가족</button>
+        </div>
+        <button id="btnPingDad" class="dad-btn" type="button">📍 아빠한테 지금 내 위치 보내기</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- Full-screen Taxi Japanese Address Modal -->
+  <div id="taxiModal" class="taxi-modal hidden">
+    <div>
+      <div class="taxi-jp-title">🚕 タクシー運転手様へ (택시 기사님께 보여주세요)</div>
+      <div class="taxi-jp-name">エクラン早稲田夏目坂</div>
+      <div class="taxi-jp-addr">〒162-0056<br/>東京都新宿区若松町36-25</div>
+      <div class="taxi-jp-note">
+        この住所までお願いします。<br/>
+        都営大江戸線「若松河田駅」・東西線「早稲田駅」の近くです。<br/>
+        <span style="font-size:13px; color:#94a3b8;">(와카마츠카와다역 · 와세다역 인근 / 에크란 와세다 나츠메자카)</span>
+      </div>
+    </div>
+    <button id="btnCloseTaxi" class="taxi-close" type="button">닫기</button>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
