@@ -356,8 +356,8 @@ function renderHomeBusList() {
       smart: state.destId === 'dku_jukjeon'
         ? '단국대·동탄역(GTX) 추천 버스 (정류장 탭하면 지도 이동)'
         : (state.destId === 'swu' ? '강남·동탄역(GTX) 추천 버스 (정류장 탭하면 지도 이동)' : '집 앞 4개 정류장 도착 빠른 순'),
-      gtx: '동탄역(GTX) 가는 버스 모음 · 잎새지하차도 / 신일유토빌 / 예당마을(중)',
-      seoul: '강남·서울역·판교 광역버스 · 예당마을(중) / 잎새지하차도',
+      gtx: '동탄역(GTX) 가는 버스 모음 · 신일유토빌정문(200·9·205·709-1) / 잎새(7-1A) / 예당(H12)',
+      seoul: '강남·서울역·판교 광역버스 · 예당마을(중) / 신일유토빌정문(1551)',
       by_stop: '집 앞 4개 정류장별 전체 노선 실시간 현황',
     };
     subEl.textContent = `${labelMap[f] || ''} · ${data.updated_at || ''} 기준`;
