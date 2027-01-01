@@ -53,6 +53,8 @@ let state = {
   who: localStorage.getItem('homego_who') || '첫째',
   gtxDayType: null,
   gtxShowFull: false,
+  gtxDataCache: null,
+  selectedTrainTime: null,
   homeBusFilter: 'smart', // smart | gtx | seoul | by_stop
   homeBusCache: null,
   guseongTransferCache: null,
@@ -324,6 +326,7 @@ function updateDestUI() {
   }
   renderMap();
   const isHomeTab = state.destId === 'dongtan_home';
+  state.selectedTrainTime = null;
   const homeCard = document.getElementById('homeBusCard');
   const retCard = document.getElementById('returnBusCard');
   if (homeCard) homeCard.classList.toggle('hidden', isHomeTab);
@@ -446,6 +449,7 @@ async function fetchReturnTrip(forceRefresh = false) {
     if (!res.ok) return;
     state.returnTripCache = await res.json();
     renderReturnTripUI();
+    if (state.selectedTrainTime) renderTrainBusPlanner();
   } catch (_) {}
 }
 
@@ -676,9 +680,434 @@ async function fetchHomeBuses(forceRefresh = false) {
     if (!res.ok) throw new Error('bus api error');
     state.homeBusCache = await res.json();
     renderHomeBusList();
+    if (state.selectedTrainTime) renderTrainBusPlanner();
   } catch (e) {
     listEl.innerHTML = `<div style="font-size:12px; color:#64748b; padding:6px 2px;">집 앞 버스 정보를 불러오지 못했습니다. 새로고침을 눌러주세요.</div>`;
   }
+}
+
+const HOME_BUS_RIDE_MIN = {
+  '208': 6,
+  '7-1A': 8,
+  'H12': 9,
+  '200': 10,
+  '709-1': 10,
+  '205': 10,
+  '9': 10,
+  '동탄1순환 (B)': 12,
+};
+
+function getNowKstMinutes() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Seoul',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date());
+    const h = parseInt((parts.find((p) => p.type === 'hour') || {}).value || '0', 10);
+    const m = parseInt((parts.find((p) => p.type === 'minute') || {}).value || '0', 10);
+    return (h % 24) * 60 + m;
+  } catch (_) {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  }
+}
+
+function formatClockMin(totalMin) {
+  const m = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(m / 60)).padStart(2, '0');
+  const mm = String(m % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function parseEtaTextToMin(txt) {
+  if (!txt || typeof txt !== 'string') return null;
+  const s = txt.trim();
+  if (!s) return null;
+  if (s.includes('곧 도착') || s.includes('전 정류장')) return 1;
+  let total = 0;
+  let matched = false;
+  const hm = s.match(/(\d+)\s*시간/);
+  if (hm) { total += parseInt(hm[1], 10) * 60; matched = true; }
+  const mm = s.match(/(\d+)\s*분/);
+  if (mm) { total += parseInt(mm[1], 10); matched = true; }
+  const sm = s.match(/(\d+)\s*초/);
+  if (sm) { total += parseInt(sm[1], 10) / 60; matched = true; }
+  return matched ? total : null;
+}
+
+function getTrainDiffFromNow(trainTimeStr) {
+  const [hhS, mmS] = String(trainTimeStr || '').split(':');
+  const hh = parseInt(hhS, 10);
+  const mm = parseInt(mmS, 10);
+  if (Number.isNaN(hh) || Number.isNaN(mm)) return { trainMin: 0, diffMin: 0, isNextDay: false };
+  const nowMin = getNowKstMinutes();
+  const trainMin = hh * 60 + mm;
+  let diffMin = trainMin - nowMin;
+  let isNextDay = false;
+  if (diffMin < -30) {
+    diffMin += 1440;
+    isNextDay = true;
+  } else if (diffMin < 0) {
+    // Within last 30 mins: treat as already departed / imminent
+    diffMin = 0;
+  }
+  return { nowMin, trainMin, diffMin, isNextDay };
+}
+
+function findNextCatchableTrain(tt, minNeededMin) {
+  const upcoming = Array.isArray(tt && tt.upcoming) ? tt.upcoming : [];
+  for (const u of upcoming) {
+    if (typeof u.in_min === 'number' && u.in_min >= minNeededMin) return u;
+  }
+  return null;
+}
+
+async function selectGtxTrain(trainTimeStr) {
+  if (state.selectedTrainTime === trainTimeStr) {
+    state.selectedTrainTime = null;
+    renderTrainBusPlanner();
+    return;
+  }
+  state.selectedTrainTime = trainTimeStr;
+
+  const tt = (state.gtxDataCache && state.gtxDataCache.timetable) || {};
+  const stCode = (tt.station && tt.station.code) || 'X111';
+
+  // Ensure live bus cache is available before computing recommendations
+  if (stCode === 'X111' && !state.homeBusCache) {
+    renderTrainBusPlanner(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/homego/home-buses?dest=${encodeURIComponent(state.destId)}`);
+      if (res.ok) state.homeBusCache = await res.json();
+    } catch (_) {}
+  } else if ((stCode === 'X110' || stCode === 'X108') && !state.returnTripCache) {
+    renderTrainBusPlanner(true);
+    await fetchReturnTrip();
+  }
+  renderTrainBusPlanner(false);
+}
+
+function renderTrainBusPlanner(isLoading = false) {
+  const box = document.getElementById('gtxTrainPlanner');
+  if (!box) return;
+
+  // Update visual selection state on chips & full-timetable minute buttons
+  document.querySelectorAll('#gtxBody .gtx-chip[data-time]').forEach((el) => {
+    el.classList.toggle('is-selected', el.dataset.time === state.selectedTrainTime);
+  });
+  document.querySelectorAll('#gtxBody .gtx-tt-min[data-time]').forEach((el) => {
+    el.classList.toggle('is-selected', el.dataset.time === state.selectedTrainTime);
+  });
+
+  if (!state.selectedTrainTime || !state.gtxDataCache) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+
+  box.classList.remove('hidden');
+  const tt = state.gtxDataCache.timetable || {};
+  const stCode = (tt.station && tt.station.code) || 'X111';
+  const stName = (tt.station && tt.station.name) || '동탄역';
+  const trainTime = state.selectedTrainTime;
+  const { nowMin, trainMin, diffMin, isNextDay } = getTrainDiffFromNow(trainTime);
+
+  if (isLoading) {
+    box.innerHTML = `
+      <div class="train-plan-box">
+        <div class="train-plan-head">
+          <span class="train-plan-title">${stName} ${trainTime} 열차 맞춤 버스 계산 중...</span>
+          <button type="button" class="train-plan-close" id="btnCloseTrainPlan">닫기</button>
+        </div>
+        <div style="font-size:12px; color:#64748b;">실시간 정류장 버스 도착시간을 확인하고 있습니다...</div>
+      </div>`;
+    const closeBtn = document.getElementById('btnCloseTrainPlan');
+    if (closeBtn) closeBtn.addEventListener('click', () => { state.selectedTrainTime = null; renderTrainBusPlanner(); });
+    return;
+  }
+
+  const diffLabel = isNextDay
+    ? (diffMin >= 60 ? `약 ${Math.floor(diffMin / 60)}시간 ${diffMin % 60}분 후` : `${diffMin}분 후`)
+    : (diffMin === 0 ? '곧 출발' : (diffMin >= 60 ? `${Math.floor(diffMin / 60)}시간 ${diffMin % 60}분 후` : `${diffMin}분 후`));
+
+  // Branch A: 동탄역 출발 (집 → 동탄역 GTX-A)
+  if (stCode === 'X111') {
+    const PLATFORM_MIN = 6; // 동탄역 정류장 하차 → 지하 6층 GTX 승강장
+    const recLeaveClock = formatClockMin(trainMin - 22); // 도보3 + 버스10 + 승강장6 + 여유3
+    const deadlineBoardClock = formatClockMin(trainMin - 15); // 최단(208/7-1A/H12) 기준 마지노선
+
+    const allBuses = (state.homeBusCache && Array.isArray(state.homeBusCache.buses)) ? state.homeBusCache.buses : [];
+    const gtxBuses = allBuses.filter((b) => (b.tags || []).includes('gtx'));
+
+    const candidates = [];
+    gtxBuses.forEach((b) => {
+      const walkMin = b.stop_walk_min || 3;
+      const rideMin = b.ride_min || HOME_BUS_RIDE_MIN[b.route] || 10;
+      const pushCand = (waitMin, isSecond, rawText) => {
+        if (waitMin == null || waitMin < 0) return;
+        const canReachStop = waitMin >= Math.max(0.5, walkMin - 1);
+        const arriveIn = waitMin + rideMin + PLATFORM_MIN;
+        const marginMin = Math.round(diffMin - arriveIn);
+        const leaveIn = Math.max(0, Math.round(waitMin - walkMin));
+        let status = 'miss';
+        let badge = '시간 부족';
+        let rank = 100 + Math.abs(marginMin);
+
+        if (!canReachStop) {
+          return; // 정류장까지 걸어가면 이미 놓치는 차는 제외
+        }
+        if (marginMin >= 3 && marginMin <= 15) {
+          status = 'best';
+          badge = '딱 맞음';
+          rank = Math.abs(marginMin - 7);
+        } else if (marginMin > 15 && marginMin <= 45) {
+          status = 'early';
+          badge = '여유 도착';
+          rank = 20 + (marginMin - 15);
+        } else if (marginMin >= 0 && marginMin < 3) {
+          status = 'tight';
+          badge = '빠듯함';
+          rank = 45 + (3 - marginMin);
+        } else if (marginMin > 45) {
+          return; // 열차까지 45분 넘게 남는 너무 이른 차는 제외
+        }
+
+        candidates.push({
+          bus: b,
+          isSecond,
+          waitMin: Math.round(waitMin),
+          rawText,
+          walkMin,
+          rideMin,
+          leaveIn,
+          leaveClock: formatClockMin(nowMin + leaveIn),
+          arriveClock: formatClockMin(nowMin + Math.round(arriveIn)),
+          marginMin,
+          status,
+          badge,
+          rank,
+        });
+      };
+
+      if (b.has_arrival && typeof b.arrival_sec === 'number' && b.arrival_sec < 90000) {
+        pushCand(b.arrival_sec / 60, false, b.arrival_text);
+      }
+      if (b.next_arrival_text) {
+        const nextM = parseEtaTextToMin(b.next_arrival_text);
+        if (nextM != null) pushCand(nextM, true, b.next_arrival_text);
+      }
+    });
+
+    candidates.sort((a, b) => a.rank - b.rank);
+    const viable = candidates.filter((c) => c.status !== 'miss');
+
+    let bodyHtml = '';
+    if (diffMin > 65) {
+      // Far future train (e.g. picked from 전체 시간표) -> Show exact stop-by-stop schedule guide
+      const refRoutes = [
+        { no: '208', stop: '신일유토빌(옆)', walk: 3, ride: 6, lat: 37.208980, lng: 127.075250, note: '동탄역(서측) 2정거장 · 최단' },
+        { no: '7-1A', stop: '잎새지하차도', walk: 2, ride: 8, lat: 37.209439, lng: 127.071481, note: '149동 옆 · 동탄역(서측)' },
+        { no: 'H12', stop: '예당마을(중)', walk: 2, ride: 9, lat: 37.211022, lng: 127.072149, note: '중앙차로 · 동탄역(동측)' },
+        { no: '200 · 709-1 · 205 · 9', stop: '신일유토빌정문', walk: 3, ride: 10, lat: 37.208741, lng: 127.074931, note: '배차 가장 많음 · 동탄역(서측)' },
+      ];
+      bodyHtml = `
+        <div style="font-size:11.5px; color:#475569; margin-bottom:7px; line-height:1.45;">
+          열차 출발까지 아직 시간이 많이 남았습니다. 아래 정류장별 목표 탑승 시각에 맞춰 나가시면 됩니다 (승강장 이동 6분 포함).
+        </div>
+        <div class="train-plan-list">
+          ${refRoutes.map((r) => {
+            const boardBy = formatClockMin(trainMin - r.ride - PLATFORM_MIN - 2);
+            const leaveBy = formatClockMin(trainMin - r.ride - PLATFORM_MIN - r.walk - 3);
+            return `
+              <div class="train-plan-row" data-slat="${r.lat}" data-slng="${r.lng}" data-sname="${r.stop}">
+                <div style="min-width:0; flex:1;">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span class="bus-no is-purple" style="min-width:46px; font-size:11.5px; padding:2px 7px;">${r.no}</span>
+                    <span style="font-size:11.5px; font-weight:800; color:#0f172a;">${r.stop}</span>
+                  </div>
+                  <div style="font-size:10.5px; color:#475569; margin-top:3px;">${r.note} · 버스 약 ${r.ride}분</div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <div style="font-size:12px; font-weight:900; color:#6b21a8;">집 출발 ${leaveBy}</div>
+                  <div style="font-size:10px; color:#64748b;">${boardBy} 전 탑승</div>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    } else if (viable.length > 0) {
+      const shown = viable.slice(0, 5);
+      bodyHtml = `
+        <div class="train-plan-list">
+          ${shown.map((c) => {
+            const b = c.bus;
+            const rowCls = c.status === 'best' ? 'is-best' : (c.status === 'tight' ? 'is-tight' : '');
+            const leaveTxt = c.leaveIn <= 1
+              ? '지금 바로 집에서 출발'
+              : `${c.leaveIn}분 뒤 집 출발 (${c.leaveClock})`;
+            return `
+              <div class="train-plan-row ${rowCls}" data-slat="${b.stop_lat}" data-slng="${b.stop_lng}" data-sname="${b.stop_short}">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                  <span class="bus-no is-purple" style="min-width:52px; font-size:12px; padding:3px 7px;">${b.route.replace(' (출근)', '')}</span>
+                  <div style="min-width:0; flex:1;">
+                    <div style="font-size:12px; font-weight:900; color:#0f172a;">${leaveTxt}</div>
+                    <div style="font-size:10.5px; color:#334155; margin-top:1px;">
+                      ${b.stop_short}(도보 ${c.walkMin}분) · ${c.isSecond ? '다음차 ' : ''}${c.waitMin}분 후 도착
+                    </div>
+                    <div style="font-size:10px; color:#64748b;">버스 ${c.rideMin}분 + 승강장 6분 → ${c.arriveClock} 도착</div>
+                  </div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <span class="plan-badge ${c.status}">${c.badge}</span>
+                  <div style="font-size:11px; font-weight:900; color:#0f172a; margin-top:3px;">열차 ${c.marginMin}분 여유</div>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    } else {
+      // Either train is too soon (<15m) or no live buses can make it
+      const nextOk = findNextCatchableTrain(tt, 20);
+      const anyLive = gtxBuses.some((b) => b.has_arrival);
+      const reason = diffMin < 16
+        ? `이 열차(${trainTime})는 출발까지 ${diffMin}분 남아, 집에서 버스+동탄역 승강장 이동(최소 15~19분)으로 탑승이 어렵습니다.`
+        : (anyLive
+            ? `현재 도착 예정인 집 앞 버스로는 ${trainTime} 열차 탑승이 어렵습니다.`
+            : `현재 실시간 운행 중인 집 앞 동탄역 버스가 없습니다 (심야/배차 대기 중).`);
+      const nextBtn = nextOk && nextOk.time !== trainTime
+        ? `<button type="button" class="plan-jump-btn" data-jump-time="${nextOk.time}">다음 탑승 가능 열차 ${nextOk.time} (${nextOk.in_min}분 후)로 계산하기 →</button>`
+        : '';
+      bodyHtml = `
+        <div style="font-size:12px; color:#991b1b; background:#fef2f2; border:1px solid #fecaca; border-radius:9px; padding:8px 10px; line-height:1.45;">
+          ${reason}
+        </div>
+        ${nextBtn}`;
+    }
+
+    box.innerHTML = `
+      <div class="train-plan-box">
+        <div class="train-plan-head">
+          <span class="train-plan-title">동탄역 ${trainTime} 열차 (${diffLabel}) 맞춤 버스</span>
+          <button type="button" class="train-plan-close" id="btnCloseTrainPlan">닫기</button>
+        </div>
+        <div class="train-plan-summary">
+          <div class="train-plan-stat">
+            <div class="train-plan-stat-lbl">집 출발 권장 시각</div>
+            <div class="train-plan-stat-val">${recLeaveClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(약 22분 전)</span></div>
+          </div>
+          <div class="train-plan-stat">
+            <div class="train-plan-stat-lbl">정류장 탑승 마지노선</div>
+            <div class="train-plan-stat-val">${deadlineBoardClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(승강장 6분)</span></div>
+          </div>
+        </div>
+        ${bodyHtml}
+      </div>`;
+  } else if (stCode === 'X110') {
+    // 구성역 → 동탄역 하행 (단국대 출발)
+    const dtArrive = formatClockMin(trainMin + 7);
+    const schoolLeave = formatClockMin(trainMin - 28);
+    const dkuBuses = (state.returnTripCache && Array.isArray(state.returnTripCache.dku_buses)) ? state.returnTripCache.dku_buses : [];
+    const matched = [];
+    dkuBuses.forEach((b) => {
+      if (b.route === '720-3') return; // 직행버스 제외 (구성역 GTX 연계만)
+      const rideAndTransfer = b.route === '502' ? 23 : 22; // 502: 18+5 / 24·59: 8+9+5
+      if (b.has_arrival && typeof b.arrival_sec === 'number') {
+        const waitMin = Math.round(b.arrival_sec / 60);
+        const margin = Math.round(diffMin - (waitMin + rideAndTransfer));
+        if (margin >= -2 && margin <= 35) {
+          matched.push({ b, waitMin, margin, rideAndTransfer });
+        }
+      }
+    });
+    const listHtml = matched.length
+      ? `<div class="train-plan-list">${matched.map((m) => {
+          const st = m.margin >= 3 ? 'best' : (m.margin >= 0 ? 'tight' : 'miss');
+          const lbl = m.margin >= 3 ? '탑승 가능' : (m.margin >= 0 ? '빠듯함' : '시간 부족');
+          return `
+            <div class="train-plan-row ${st === 'best' ? 'is-best' : (st === 'tight' ? 'is-tight' : 'is-miss')}">
+              <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                <span class="bus-no is-blue" style="min-width:48px; font-size:12px; padding:3px 7px;">${m.b.route}</span>
+                <div style="min-width:0;">
+                  <div style="font-size:12px; font-weight:800; color:#0f172a;">${m.b.stop_short} · ${m.waitMin}분 후 도착</div>
+                  <div style="font-size:10.5px; color:#475569;">구성역 승강장까지 약 ${m.rideAndTransfer}분 소요</div>
+                </div>
+              </div>
+              <div style="text-align:right; flex-shrink:0;">
+                <span class="plan-badge ${st}">${lbl}</span>
+                <div style="font-size:10.5px; font-weight:800; color:#0f172a; margin-top:2px;">${m.margin >= 0 ? `열차 ${m.margin}분 여유` : `${Math.abs(m.margin)}분 부족`}</div>
+              </div>
+            </div>`;
+        }).join('')}</div>`
+      : `<div style="font-size:11.5px; color:#475569; line-height:1.45;">단국대에서 구성역 GTX 승강장까지는 약 25분 소요됩니다. <strong>${schoolLeave}</strong>쯤 교내 502번(또는 죽전역 셔틀·24번)을 타시면 여유 있게 탈 수 있습니다.</div>`;
+
+    box.innerHTML = `
+      <div class="train-plan-box">
+        <div class="train-plan-head">
+          <span class="train-plan-title">구성역 ${trainTime} 열차 (${diffLabel}) 하교 안내</span>
+          <button type="button" class="train-plan-close" id="btnCloseTrainPlan">닫기</button>
+        </div>
+        <div class="train-plan-summary">
+          <div class="train-plan-stat">
+            <div class="train-plan-stat-lbl">단국대 출발 권장</div>
+            <div class="train-plan-stat-val">${schoolLeave} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(약 28분 전)</span></div>
+          </div>
+          <div class="train-plan-stat">
+            <div class="train-plan-stat-lbl">동탄역 예상 도착</div>
+            <div class="train-plan-stat-val">${dtArrive} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(+7분)</span></div>
+          </div>
+        </div>
+        ${listHtml}
+      </div>`;
+  } else {
+    // 수서역 → 동탄역 하행 (서울여대 출발)
+    const dtArrive = formatClockMin(trainMin + 20);
+    const schoolLeave = formatClockMin(trainMin - 55);
+    const suseoTarget = formatClockMin(trainMin - 6);
+    box.innerHTML = `
+      <div class="train-plan-box">
+        <div class="train-plan-head">
+          <span class="train-plan-title">수서역 ${trainTime} 열차 (${diffLabel}) 하교 안내</span>
+          <button type="button" class="train-plan-close" id="btnCloseTrainPlan">닫기</button>
+        </div>
+        <div class="train-plan-summary">
+          <div class="train-plan-stat">
+            <div class="train-plan-stat-lbl">서울여대 출발 권장</div>
+            <div class="train-plan-stat-val">${schoolLeave} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(약 55분 전)</span></div>
+          </div>
+          <div class="train-plan-stat">
+            <div class="train-plan-stat-lbl">동탄역 예상 도착</div>
+            <div class="train-plan-stat-val">${dtArrive} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(+20분)</span></div>
+          </div>
+        </div>
+        <div style="font-size:11.5px; color:#475569; line-height:1.45;">
+          수서역 GTX 개찰구에 <strong>${suseoTarget}</strong>까지 도착하도록 서울여대 정문 버스(155·202·2155번 → 7호선 → 강남구청 → 수인분당선 수서역, 약 48분)를 이용해 주세요.
+        </div>
+      </div>`;
+  }
+
+  const closeBtn = document.getElementById('btnCloseTrainPlan');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => {
+      state.selectedTrainTime = null;
+      renderTrainBusPlanner();
+    });
+  }
+  box.querySelectorAll('.train-plan-row[data-slat]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const lat = parseFloat(row.dataset.slat);
+      const lng = parseFloat(row.dataset.slng);
+      if (lat && lng) {
+        panToCoord(lat, lng);
+        showToast(`${row.dataset.sname || ''} 정류장으로 이동했습니다`);
+      }
+    });
+  });
+  box.querySelectorAll('.plan-jump-btn[data-jump-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedTrainTime = null;
+      selectGtxTrain(btn.dataset.jumpTime);
+    });
+  });
 }
 
 async function fetchGtxGuide() {
@@ -701,6 +1130,7 @@ async function fetchGtxGuide() {
     const res = await fetch(`${API_BASE}/api/homego/gtx-guide?${qs.toString()}`);
     if (!res.ok) throw new Error('gtx error');
     const data = await res.json();
+    state.gtxDataCache = data;
     const g = data.guide || {};
     const tt = data.timetable || {};
 
@@ -710,10 +1140,10 @@ async function fetchGtxGuide() {
     const upcoming = Array.isArray(tt.upcoming) ? tt.upcoming : [];
     const chipsHtml = upcoming.length
       ? upcoming.map((u, idx) => `
-          <div class="gtx-chip ${idx === 0 ? 'is-first' : ''}">
+          <button type="button" class="gtx-chip ${idx === 0 ? 'is-first' : ''} ${state.selectedTrainTime === u.time ? 'is-selected' : ''}" data-time="${u.time}" data-inmin="${u.in_min}">
             <div class="gtx-chip-t">${u.time}</div>
             <div class="gtx-chip-in">${u.in_min === 0 ? '곧 출발' : `${u.in_min}분 후`}</div>
-          </div>
+          </button>
         `).join('')
       : `<div style="font-size:12px; color:#6b21a8;">금일 막차(${tt.last_train || '-'}) 운행이 종료되었습니다. 첫차 ${tt.first_train || '05:30'}</div>`;
 
@@ -734,7 +1164,10 @@ async function fetchGtxGuide() {
     const hourlyHtml = (tt.hourly || []).map((h) => `
       <div class="gtx-tt-row">
         <span class="gtx-tt-h">${h.hour}시</span>
-        <span class="gtx-tt-m">${h.minutes.join('  ')}</span>
+        <span class="gtx-tt-m">${(h.minutes || []).map((m) => {
+          const fullT = `${h.hour}:${m}`;
+          return `<button type="button" class="gtx-tt-min ${state.selectedTrainTime === fullT ? 'is-selected' : ''}" data-time="${fullT}">${m}</button>`;
+        }).join(' ')}</span>
       </div>
     `).join('');
 
@@ -748,7 +1181,11 @@ async function fetchGtxGuide() {
             <button type="button" class="gtx-day-btn ${curDay === '3' ? 'active' : ''}" data-day="3">휴일</button>
           </div>
         </div>
+        <div class="gtx-tap-hint">
+          <span>열차 시각을 누르면 타야 할 버스를 자동 계산합니다</span>
+        </div>
         <div class="gtx-chips">${chipsHtml}</div>
+        <div id="gtxTrainPlanner" class="hidden"></div>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:10.5px; color:#6b21a8;">
           <span>첫차 ${tt.first_train || '-'} · 막차 ${tt.last_train || '-'} (공식 gtx-a.com)</span>
           <button type="button" id="btnToggleGtxFull" class="gtx-day-btn">${state.gtxShowFull ? '시간표 접기' : '전체 시간표'}</button>
@@ -766,9 +1203,20 @@ async function fetchGtxGuide() {
     if (state.destId === 'dongtan_home') renderReturnTripUI();
     else renderGuseongTransferUI();
 
+    bodyEl.querySelectorAll('.gtx-chip[data-time]').forEach((btn) => {
+      btn.addEventListener('click', () => selectGtxTrain(btn.dataset.time));
+    });
+    bodyEl.querySelectorAll('.gtx-tt-min[data-time]').forEach((btn) => {
+      btn.addEventListener('click', () => selectGtxTrain(btn.dataset.time));
+    });
+    if (state.selectedTrainTime) {
+      renderTrainBusPlanner();
+    }
+
     bodyEl.querySelectorAll('.gtx-day-btn[data-day]').forEach((b) => {
       b.addEventListener('click', () => {
         state.gtxDayType = b.dataset.day;
+        state.selectedTrainTime = null;
         fetchGtxGuide();
       });
     });

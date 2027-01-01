@@ -204,12 +204,75 @@
     }
     .gtx-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
     .gtx-chip {
-      flex-shrink: 0; background: #fff; border: 1px solid #d8b4fe; border-radius: 10px;
-      padding: 6px 9px; text-align: center; min-width: 72px;
+      flex-shrink: 0; background: #fff; border: 1.5px solid #d8b4fe; border-radius: 10px;
+      padding: 6px 9px; text-align: center; min-width: 74px; cursor: pointer;
+      font-family: inherit; color: #3b0764; transition: transform .1s, box-shadow .12s, background .12s;
     }
-    .gtx-chip.is-first { background: #7e22ce; border-color: #7e22ce; color: #fff; }
+    .gtx-chip:active { transform: scale(.96); }
+    .gtx-chip.is-first { background: #f3e8ff; border-color: #a855f7; color: #581c87; }
+    .gtx-chip.is-selected {
+      background: #7e22ce; border-color: #581c87; color: #fff;
+      box-shadow: 0 3px 10px rgba(126,34,206,.32);
+    }
     .gtx-chip-t { font-size: 14px; font-weight: 900; line-height: 1.1; }
-    .gtx-chip-in { font-size: 10.5px; font-weight: 700; opacity: .82; margin-top: 2px; }
+    .gtx-chip-in { font-size: 10.5px; font-weight: 700; opacity: .85; margin-top: 2px; }
+    .gtx-tap-hint {
+      font-size: 10.5px; font-weight: 700; color: #7e22ce; margin-bottom: 5px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .gtx-tt-min {
+      display: inline-block; border: 1px solid transparent; background: transparent;
+      color: #334155; font-size: 11.5px; font-weight: 700; padding: 1px 5px;
+      border-radius: 5px; cursor: pointer; font-family: inherit; font-variant-numeric: tabular-nums;
+    }
+    .gtx-tt-min:hover { background: #f3e8ff; color: #6b21a8; }
+    .gtx-tt-min.is-selected { background: #7e22ce; color: #fff; border-color: #581c87; }
+
+    /* Interactive Train -> Bus Boarding Planner Panel */
+    .train-plan-box {
+      margin-top: 8px; background: #fff; border: 1.5px solid #a855f7;
+      border-radius: 12px; padding: 10px 11px; box-shadow: 0 3px 12px rgba(126,34,206,.08);
+    }
+    .train-plan-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 7px; padding-bottom: 6px; border-bottom: 1px solid #f3e8ff;
+    }
+    .train-plan-title { font-size: 12.5px; font-weight: 900; color: #3b0764; }
+    .train-plan-close {
+      border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;
+      font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; cursor: pointer;
+    }
+    .train-plan-summary {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px;
+    }
+    .train-plan-stat {
+      background: #faf5ff; border: 1px solid #e9d5ff; border-radius: 9px; padding: 6px 8px;
+    }
+    .train-plan-stat-lbl { font-size: 10px; font-weight: 700; color: #6b21a8; }
+    .train-plan-stat-val { font-size: 13px; font-weight: 900; color: #1e1b4b; margin-top: 1px; }
+    .train-plan-list { display: flex; flex-direction: column; gap: 6px; }
+    .train-plan-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 9px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0;
+      cursor: pointer;
+    }
+    .train-plan-row.is-best { background: #ecfdf5; border-color: #6ee7b7; }
+    .train-plan-row.is-tight { background: #fffbeb; border-color: #fcd34d; }
+    .train-plan-row.is-miss { opacity: .62; }
+    .plan-badge {
+      display: inline-block; font-size: 10px; font-weight: 900; padding: 2px 7px;
+      border-radius: 999px; white-space: nowrap;
+    }
+    .plan-badge.best { background: #059669; color: #fff; }
+    .plan-badge.early { background: #2563eb; color: #fff; }
+    .plan-badge.tight { background: #d97706; color: #fff; }
+    .plan-badge.miss { background: #dc2626; color: #fff; }
+    .plan-jump-btn {
+      margin-top: 7px; width: 100%; border: 1.5px solid #a855f7; background: #faf5ff;
+      color: #6b21a8; font-size: 12px; font-weight: 800; padding: 8px 10px;
+      border-radius: 9px; cursor: pointer; font-family: inherit;
+    }
+    .plan-jump-btn:active { background: #f3e8ff; }
     .gtx-steps { display: flex; flex-direction: column; gap: 6px; margin-bottom: 9px; }
     .gtx-step {
       display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.35;
@@ -457,6 +520,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>
