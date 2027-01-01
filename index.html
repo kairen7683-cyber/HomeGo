@@ -206,6 +206,33 @@
     }
     .gtx-day-btn.active { background: #7e22ce; color: #fff; border-color: #7e22ce; }
 
+    /* Home Front Live Bus Card */
+    .bus-card { border: 1.5px solid #bfdbfe; background: linear-gradient(180deg, #f8fbff 0%, #ffffff 45%); }
+    .bus-list { display: flex; flex-direction: column; gap: 6px; }
+    .bus-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 10px; border-radius: 11px; background: #f8fafc; border: 1px solid #e2e8f0;
+    }
+    .bus-row.is-empty { opacity: .52; }
+    .bus-no {
+      font-size: 13.5px; font-weight: 900; padding: 3px 8px; border-radius: 7px;
+      min-width: 62px; text-align: center; flex-shrink: 0; color: #fff; background: #16a34a;
+    }
+    .bus-no.is-red { background: #dc2626; }
+    .bus-no.is-blue { background: #2563eb; }
+    .bus-no.is-purple { background: #7e22ce; }
+    .bus-role { font-size: 12px; font-weight: 800; color: #0f172a; }
+    .bus-next { font-size: 10.5px; color: #64748b; margin-top: 1px; }
+    .bus-arr { font-size: 13.5px; font-weight: 900; color: #0f172a; text-align: right; }
+    .bus-arr.is-soon { color: #dc2626; }
+    .bus-meta { font-size: 10.5px; color: #475569; text-align: right; }
+    .bus-filter-row { display: flex; align-items: center; gap: 5px; }
+    .bus-pill-btn {
+      border: 1px solid #cbd5e1; background: #fff; color: #475569; font-size: 10.5px;
+      font-weight: 800; padding: 3px 8px; border-radius: 999px; cursor: pointer;
+    }
+    .bus-pill-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+
     .toast {
       position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
       background: rgba(15,23,42,.92); color: #fff; font-size: 13px; font-weight: 700;
@@ -286,6 +313,24 @@
         </div>
       </div>
 
+      <!-- Live Home Bus Arrivals Card (예당마을·롯데캐슬) -->
+      <div id="homeBusCard" class="card bus-card">
+        <div class="sec-title" style="margin-bottom:6px;">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/></svg>
+            <span style="color:#0f172a; font-size:13px;">집 앞 실시간 버스 (예당마을·롯데캐슬)</span>
+          </div>
+          <div class="bus-filter-row">
+            <button type="button" id="btnHomeBusMode" class="bus-pill-btn">전체 보기</button>
+            <button type="button" id="btnRefreshHomeBus" class="copy-mini">새로고침</button>
+          </div>
+        </div>
+        <div id="homeBusSub" style="font-size:11px; color:#64748b; margin-bottom:8px;">동탄역(GTX)·단국대·강남 방면 실시간 도착정보</div>
+        <div id="homeBusList" class="bus-list">
+          <div style="font-size:12px; color:#64748b; padding:6px 2px;">집 앞 실시간 버스 도착시간을 불러오는 중...</div>
+        </div>
+      </div>
+
       <!-- GTX-A Dedicated Route & Official Live Timetable Card -->
       <div id="gtxGuideCard" class="card gtx-card">
         <div class="gtx-head">
@@ -330,6 +375,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

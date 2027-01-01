@@ -53,6 +53,7 @@ let state = {
   who: localStorage.getItem('homego_who') || '첫째',
   gtxDayType: null,
   gtxShowFull: false,
+  homeBusShowAll: false,
 };
 
 let leafletMap = null;
@@ -298,7 +299,92 @@ function updateDestUI() {
       km < 1 ? `${Math.round(km * 1000)}m` : `약 ${km.toFixed(1)}km`;
   }
   renderMap();
+  fetchHomeBuses();
   fetchGtxGuide();
+}
+
+function busColorClass(b) {
+  if (b.route === 'H12') return 'is-purple';
+  const lt = String(b.line_type_label || '');
+  if (lt.includes('광역') || lt.includes('직행') || b.route.startsWith('M') || ['4403', '4108', '8501', '8502', '1552', '6012'].includes(b.route)) {
+    return 'is-red';
+  }
+  if (b.route === '720-3') return 'is-blue';
+  return '';
+}
+
+async function fetchHomeBuses(forceRefresh = false) {
+  const listEl = document.getElementById('homeBusList');
+  const subEl = document.getElementById('homeBusSub');
+  const modeBtn = document.getElementById('btnHomeBusMode');
+  if (!listEl) return;
+
+  try {
+    const qs = new URLSearchParams({ dest: state.destId });
+    if (forceRefresh) qs.set('refresh', 'true');
+    const res = await fetch(`${API_BASE}/api/homego/home-buses?${qs.toString()}`);
+    if (!res.ok) throw new Error('bus api error');
+    const data = await res.json();
+    const allBuses = Array.isArray(data.buses) ? data.buses : [];
+
+    if (subEl) {
+      subEl.textContent = `${data.direction || ''} · ${data.updated_at || ''} 기준`;
+    }
+    if (modeBtn) {
+      modeBtn.textContent = state.homeBusShowAll ? '핵심만 보기' : `전체 보기 (${allBuses.length})`;
+      modeBtn.classList.toggle('active', state.homeBusShowAll);
+    }
+
+    let shown = allBuses;
+    if (!state.homeBusShowAll) {
+      const arriving = allBuses.filter((b) => b.has_arrival);
+      const mustKeep = allBuses.filter((b) => {
+        if (state.destId === 'dku_jukjeon') return ['H12', '720-3', '708', '712'].includes(b.route);
+        if (state.destId === 'swu') return ['M4403', '4403', 'H12', '4108', '8502'].includes(b.route);
+        return ['H12', '720-3', '708', 'M4403', '4108'].includes(b.route);
+      });
+      const seen = new Set();
+      shown = [];
+      [...arriving, ...mustKeep].forEach((b) => {
+        if (!seen.has(b.route)) {
+          seen.add(b.route);
+          shown.push(b);
+        }
+      });
+      shown = shown.slice(0, 7);
+    }
+
+    if (!shown.length) {
+      listEl.innerHTML = `<div style="font-size:12px; color:#64748b; padding:6px 2px;">현재 운행 중인 버스 도착정보가 없습니다.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = shown.map((b) => {
+      const soon = b.has_arrival && typeof b.arrival_sec === 'number' && b.arrival_sec <= 300;
+      const metaParts = [];
+      if (b.stops_away != null) metaParts.push(`${b.stops_away}정거장 전`);
+      if (b.seat_text) metaParts.push(b.seat_text);
+      const nextLine = b.next_arrival_text
+        ? `다음 ${b.next_arrival_text}${b.next_seat_text ? ' · ' + b.next_seat_text : ''}`
+        : (b.has_arrival ? '' : '현재 대기/미운행');
+      return `
+        <div class="bus-row ${b.has_arrival ? '' : 'is-empty'}">
+          <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+            <span class="bus-no ${busColorClass(b)}">${b.route}</span>
+            <div style="min-width:0;">
+              <div class="bus-role">${b.role}</div>
+              ${nextLine ? `<div class="bus-next">${nextLine}</div>` : ''}
+            </div>
+          </div>
+          <div style="flex-shrink:0;">
+            <div class="bus-arr ${soon ? 'is-soon' : ''}">${b.arrival_text}</div>
+            ${metaParts.length ? `<div class="bus-meta">${metaParts.join(' · ')}</div>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+  } catch (e) {
+    listEl.innerHTML = `<div style="font-size:12px; color:#64748b; padding:6px 2px;">집 앞 버스 정보를 불러오지 못했습니다. 새로고침을 눌러주세요.</div>`;
+  }
 }
 
 async function fetchGtxGuide() {
@@ -602,6 +688,11 @@ async function boot() {
   document.getElementById('btnGoogleTransit').addEventListener('click', openGoogleTransit);
   document.getElementById('btnPingDad').addEventListener('click', pingDad);
   document.getElementById('btnRefreshGps').addEventListener('click', requestGps);
+  document.getElementById('btnRefreshHomeBus').addEventListener('click', () => fetchHomeBuses(true));
+  document.getElementById('btnHomeBusMode').addEventListener('click', () => {
+    state.homeBusShowAll = !state.homeBusShowAll;
+    fetchHomeBuses(false);
+  });
   document.getElementById('btnRecenter').addEventListener('click', () => {
     if (state.myLat != null) panToCoord(state.myLat, state.myLng);
     else requestGps();
