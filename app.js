@@ -51,6 +51,8 @@ let state = {
   nearby: [],
   routes: [],
   who: localStorage.getItem('homego_who') || '첫째',
+  gtxDayType: null,
+  gtxShowFull: false,
 };
 
 let leafletMap = null;
@@ -296,6 +298,106 @@ function updateDestUI() {
       km < 1 ? `${Math.round(km * 1000)}m` : `약 ${km.toFixed(1)}km`;
   }
   renderMap();
+  fetchGtxGuide();
+}
+
+async function fetchGtxGuide() {
+  const titleEl = document.getElementById('gtxTitle');
+  const badgeEl = document.getElementById('gtxBadge');
+  const bodyEl = document.getElementById('gtxBody');
+  if (!bodyEl) return;
+
+  const qs = new URLSearchParams({ dest: state.destId });
+  if (state.myLat != null && state.myLng != null) {
+    qs.set('lat', state.myLat.toFixed(6));
+    qs.set('lng', state.myLng.toFixed(6));
+  }
+  if (state.gtxDayType) qs.set('day_type', state.gtxDayType);
+
+  try {
+    const res = await fetch(`${API_BASE}/api/homego/gtx-guide?${qs.toString()}`);
+    if (!res.ok) throw new Error('gtx error');
+    const data = await res.json();
+    const g = data.guide || {};
+    const tt = data.timetable || {};
+
+    if (titleEl) titleEl.textContent = g.title || 'GTX-A 경로 · 시간표';
+    if (badgeEl) badgeEl.textContent = g.badge || 'GTX-A';
+
+    const upcoming = Array.isArray(tt.upcoming) ? tt.upcoming : [];
+    const chipsHtml = upcoming.length
+      ? upcoming.map((u, idx) => `
+          <div class="gtx-chip ${idx === 0 ? 'is-first' : ''}">
+            <div class="gtx-chip-t">${u.time}</div>
+            <div class="gtx-chip-in">${u.in_min === 0 ? '곧 출발' : `${u.in_min}분 후`}</div>
+          </div>
+        `).join('')
+      : `<div style="font-size:12px; color:#6b21a8;">금일 막차(${tt.last_train || '-'}) 운행이 종료되었습니다. 첫차 ${tt.first_train || '05:30'}</div>`;
+
+    const stepsHtml = (g.steps || []).map((s) => `
+      <div class="gtx-step">
+        <span class="gtx-step-tag ${s.tag === 'GTX-A' ? 'is-gtx' : ''}">${s.tag}</span>
+        <div style="min-width:0; flex:1;">
+          <div style="font-weight:800; color:#0f172a;">${s.title}</div>
+          <div style="font-size:11px; color:#475569;">${s.detail}</div>
+        </div>
+      </div>
+    `).join('');
+
+    const linksHtml = (g.quick_links || []).map((l) => `
+      <a class="gtx-link" href="${l.url}" target="_blank" rel="noopener">${l.label} →</a>
+    `).join('');
+
+    const hourlyHtml = (tt.hourly || []).map((h) => `
+      <div class="gtx-tt-row">
+        <span class="gtx-tt-h">${h.hour}시</span>
+        <span class="gtx-tt-m">${h.minutes.join('  ')}</span>
+      </div>
+    `).join('');
+
+    const curDay = tt.day_type || '1';
+    bodyEl.innerHTML = `
+      <div class="gtx-next-box">
+        <div class="gtx-next-head">
+          <span>${(tt.station && tt.station.name) || '동탄역'} 출발 · ${tt.direction_label || ''}</span>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <button type="button" class="gtx-day-btn ${curDay === '1' ? 'active' : ''}" data-day="1">평일</button>
+            <button type="button" class="gtx-day-btn ${curDay === '3' ? 'active' : ''}" data-day="3">휴일</button>
+          </div>
+        </div>
+        <div class="gtx-chips">${chipsHtml}</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:10.5px; color:#6b21a8;">
+          <span>첫차 ${tt.first_train || '-'} · 막차 ${tt.last_train || '-'} (공식 gtx-a.com)</span>
+          <button type="button" id="btnToggleGtxFull" class="gtx-day-btn">${state.gtxShowFull ? '시간표 접기' : '전체 시간표'}</button>
+        </div>
+        <div id="gtxFullTable" class="gtx-full-tt ${state.gtxShowFull ? '' : 'hidden'}">${hourlyHtml}</div>
+      </div>
+      <div class="gtx-steps">${stepsHtml}</div>
+      <div style="font-size:11px; color:#64748b; display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+        <span>예상 소요: <strong style="color:#0f172a;">${g.est_total || ''}</strong></span>
+        <span>${g.fare_note || ''}</span>
+      </div>
+      <div class="gtx-links">${linksHtml}</div>
+    `;
+
+    bodyEl.querySelectorAll('.gtx-day-btn[data-day]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.gtxDayType = b.dataset.day;
+        fetchGtxGuide();
+      });
+    });
+    const toggleBtn = document.getElementById('btnToggleGtxFull');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        state.gtxShowFull = !state.gtxShowFull;
+        const tbl = document.getElementById('gtxFullTable');
+        if (tbl) tbl.classList.toggle('hidden', !state.gtxShowFull);
+        toggleBtn.textContent = state.gtxShowFull ? '시간표 접기' : '전체 시간표';
+      });
+    }
+  } catch (e) {
+    bodyEl.innerHTML = `<div style="font-size:12px; color:#64748b;">GTX-A 시간표를 불러오지 못했습니다. <a href="https://www.gtx-a.com/trainT.do" target="_blank" rel="noopener" style="color:#7e22ce;font-weight:700;">공식 시간표 열기 →</a></div>`;
+  }
 }
 
 function renderNearbyAndRoutes() {
@@ -362,6 +464,7 @@ async function fetchLocationContext(lat, lng) {
 
     renderNearbyAndRoutes();
     renderMap();
+    fetchGtxGuide();
   } catch (e) {
     document.getElementById('curAddress').textContent = `위도 ${lat.toFixed(4)}, 경도 ${lng.toFixed(4)}`;
     renderMap();

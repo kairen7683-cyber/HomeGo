@@ -152,6 +152,60 @@
     }
     .dad-btn:disabled { opacity: .6; }
 
+    /* GTX-A Route & Live Timetable Card */
+    .gtx-card {
+      background: linear-gradient(180deg, #faf5ff 0%, #ffffff 55%);
+      border: 1.5px solid #d8b4fe;
+    }
+    .gtx-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .gtx-badge {
+      background: #7e22ce; color: #fff; font-size: 10.5px; font-weight: 800;
+      padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+    }
+    .gtx-title { font-size: 13.5px; font-weight: 800; color: #3b0764; }
+    .gtx-next-box {
+      background: #f5f3ff; border: 1px solid #e9d5ff; border-radius: 12px; padding: 9px 10px; margin-bottom: 9px;
+    }
+    .gtx-next-head {
+      display: flex; align-items: center; justify-content: space-between; font-size: 11px;
+      font-weight: 700; color: #6b21a8; margin-bottom: 6px; gap: 6px;
+    }
+    .gtx-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .gtx-chip {
+      flex-shrink: 0; background: #fff; border: 1px solid #d8b4fe; border-radius: 10px;
+      padding: 6px 9px; text-align: center; min-width: 72px;
+    }
+    .gtx-chip.is-first { background: #7e22ce; border-color: #7e22ce; color: #fff; }
+    .gtx-chip-t { font-size: 14px; font-weight: 900; line-height: 1.1; }
+    .gtx-chip-in { font-size: 10.5px; font-weight: 700; opacity: .82; margin-top: 2px; }
+    .gtx-steps { display: flex; flex-direction: column; gap: 6px; margin-bottom: 9px; }
+    .gtx-step {
+      display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.35;
+    }
+    .gtx-step-tag {
+      flex-shrink: 0; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px;
+      background: #ede9fe; color: #6b21a8; min-width: 44px; text-align: center; margin-top: 1px;
+    }
+    .gtx-step-tag.is-gtx { background: #7e22ce; color: #fff; }
+    .gtx-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .gtx-link {
+      flex: 1; min-width: 135px; text-align: center; text-decoration: none;
+      font-size: 12px; font-weight: 800; padding: 8px 10px; border-radius: 10px;
+      background: #fff; color: #6b21a8; border: 1px solid #d8b4fe;
+    }
+    .gtx-full-tt {
+      margin-top: 8px; border-top: 1px dashed #e9d5ff; padding-top: 8px;
+      max-height: 210px; overflow-y: auto; font-size: 11.5px;
+    }
+    .gtx-tt-row { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid #f3e8ff; }
+    .gtx-tt-h { font-weight: 900; color: #6b21a8; width: 30px; flex-shrink: 0; }
+    .gtx-tt-m { color: #334155; word-spacing: 5px; font-variant-numeric: tabular-nums; }
+    .gtx-day-btn {
+      border: 1px solid #d8b4fe; background: #fff; color: #6b21a8; font-size: 10.5px;
+      font-weight: 800; padding: 2px 7px; border-radius: 999px; cursor: pointer;
+    }
+    .gtx-day-btn.active { background: #7e22ce; color: #fff; border-color: #7e22ce; }
+
     .toast {
       position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
       background: rgba(15,23,42,.92); color: #fff; font-size: 13px; font-weight: 700;
@@ -232,6 +286,18 @@
         </div>
       </div>
 
+      <!-- GTX-A Dedicated Route & Official Live Timetable Card -->
+      <div id="gtxGuideCard" class="card gtx-card">
+        <div class="gtx-head">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#7e22ce" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><path d="M8 15h.01"/><path d="M16 15h.01"/></svg>
+            <span id="gtxTitle" class="gtx-title">GTX-A 경로 · 실시간 시간표</span>
+          </div>
+          <span id="gtxBadge" class="gtx-badge">GTX-A</span>
+        </div>
+        <div id="gtxBody" style="font-size:12px; color:#64748b;">GTX-A 공식 시간표를 불러오는 중...</div>
+      </div>
+
       <div id="inAppRoutesCard" class="card hidden">
         <div class="sec-title"><span>추천 대중교통 경로</span><span id="routeCountBadge"></span></div>
         <div id="inAppRoutesList" class="stop-list"></div>
@@ -264,6 +330,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
