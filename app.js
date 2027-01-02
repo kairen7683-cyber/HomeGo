@@ -1638,8 +1638,11 @@ function openNaverTransit() {
 
 function openGoogleTransit() {
   const dest = getDest();
-  const origin = state.myLat != null ? `&origin=${state.myLat.toFixed(6)},${state.myLng.toFixed(6)}` : '';
-  const url = `https://www.google.com/maps/dir/?api=1${origin}&destination=${dest.lat},${dest.lng}&travelmode=transit`;
+  // Omit origin so Google Maps uses live '내 위치' instead of a Plus Code; pass readable Korean landmark/address as destination
+  const destQuery = dest.id === 'dongtan_home'
+    ? (dest.address || '예당마을 롯데캐슬')
+    : (dest.name || dest.address);
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destQuery)}&travelmode=transit`;
   window.open(url, '_blank', 'noopener');
 }
 
