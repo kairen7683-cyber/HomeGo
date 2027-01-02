@@ -376,6 +376,36 @@
     .route-actions {
       display: flex; gap: 6px; margin-top: 8px;
     }
+    .route-view-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 8px;
+      background: #f1f5f9; padding: 3px; border-radius: 10px;
+    }
+    .route-view-tab {
+      border: none; background: transparent; color: #475569;
+      font-size: 12px; font-weight: 800; padding: 6px 8px; border-radius: 8px; cursor: pointer;
+    }
+    .route-view-tab.active {
+      background: #fff; color: #6b21a8; box-shadow: 0 1px 4px rgba(15,23,42,.12);
+    }
+    .route-map-wrap {
+      flex: 1; min-height: 360px; position: relative; background: #e2e8f0;
+    }
+    .route-map-wrap.hidden { display: none; }
+    .route-map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .route-map-fabs {
+      position: absolute; right: 10px; bottom: 12px; z-index: 600;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .route-map-fab {
+      border: 1px solid #cbd5e1; background: rgba(255,255,255,.95); color: #0f172a;
+      font-size: 11px; font-weight: 800; padding: 6px 10px; border-radius: 999px;
+      box-shadow: 0 2px 8px rgba(15,23,42,.18); cursor: pointer;
+    }
+    .route-map-legend {
+      position: absolute; left: 10px; top: 10px; z-index: 600;
+      background: rgba(15,23,42,.84); color: #fff; font-size: 10.5px; font-weight: 700;
+      padding: 4px 9px; border-radius: 999px; pointer-events: none;
+    }
     .route-act-btn {
       flex: 1; border: 1px solid #cbd5e1; background: #fff; color: #0f172a;
       font-size: 11.5px; font-weight: 800; padding: 7px 10px; border-radius: 9px; cursor: pointer;
@@ -632,6 +662,10 @@
         </div>
         <div id="routeMetaBar" class="route-meta-bar"></div>
         <div id="routeDirTabs" class="route-dir-tabs hidden"></div>
+        <div class="route-view-tabs" role="tablist">
+          <button type="button" class="route-view-tab active" data-rview="list">정류장 목록</button>
+          <button type="button" class="route-view-tab" data-rview="map">노선 지도</button>
+        </div>
         <div class="route-actions">
           <button id="btnRouteShowMap" class="route-act-btn is-primary" type="button">탑승 정류장 지도에서 보기</button>
           <button id="btnRouteRefresh" class="route-act-btn" type="button" style="flex:0 0 auto;">새로고침</button>
@@ -640,10 +674,19 @@
       <div id="routeModalBody" class="route-body">
         <div style="font-size:12px; color:#64748b; text-align:center; padding:24px 0;">실시간 노선 정류장과 버스 위치를 불러오는 중...</div>
       </div>
+      <div id="routeModalMapWrap" class="route-map-wrap hidden">
+        <div id="routeKakaoMap" class="route-map-canvas hidden"></div>
+        <div id="routeLeafletMap" class="route-map-canvas"></div>
+        <div id="routeMapLegend" class="route-map-legend">노선 지도를 불러오는 중...</div>
+        <div class="route-map-fabs">
+          <button type="button" id="btnRouteMapFocus" class="route-map-fab">탑승 구간 확대</button>
+          <button type="button" id="btnRouteMapFitAll" class="route-map-fab">전체 노선 보기</button>
+        </div>
+      </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>

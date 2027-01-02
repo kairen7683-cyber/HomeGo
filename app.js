@@ -765,12 +765,197 @@ let routeModalState = {
   stopLat: null,
   stopLng: null,
   dir: 'up',
+  view: 'list', // 'list' | 'map'
+  fitAll: false,
   data: null,
 };
+
+let routeKakaoMap = null;
+let routeKakaoItems = [];
+let routeLeafletMap = null;
+let routeLeafletItems = [];
 
 function closeBusRouteModal() {
   const modal = document.getElementById('busRouteModal');
   if (modal) modal.classList.add('hidden');
+}
+
+function getActiveRouteStops() {
+  const d = routeModalState.data;
+  if (!d || !d.ok) return [];
+  const upStops = Array.isArray(d.up_stops) ? d.up_stops : [];
+  const dnStops = Array.isArray(d.down_stops) ? d.down_stops : [];
+  return (routeModalState.dir === 'down' && dnStops.length) ? dnStops : upStops;
+}
+
+function applyRouteViewTabUI() {
+  const bodyEl = document.getElementById('routeModalBody');
+  const mapWrap = document.getElementById('routeModalMapWrap');
+  const isMap = routeModalState.view === 'map';
+  document.querySelectorAll('#busRouteModal .route-view-tab[data-rview]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.rview === routeModalState.view);
+  });
+  if (bodyEl) bodyEl.classList.toggle('hidden', isMap);
+  if (mapWrap) mapWrap.classList.toggle('hidden', !isMap);
+  if (isMap) {
+    setTimeout(() => renderBusRouteMap(routeModalState.fitAll), 60);
+  }
+}
+
+function renderBusRouteMap(fitAll = false) {
+  routeModalState.fitAll = Boolean(fitAll);
+  const stops = getActiveRouteStops().filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number');
+  const legendEl = document.getElementById('routeMapLegend');
+  const kEl = document.getElementById('routeKakaoMap');
+  const lEl = document.getElementById('routeLeafletMap');
+  if (!stops.length) {
+    if (legendEl) legendEl.textContent = '좌표가 있는 정류장 정보가 없습니다.';
+    return;
+  }
+
+  // Pick focus slice: boarding stop +- 10 stops (or all stops if fitAll)
+  const bIdx = stops.findIndex((s) => s.is_board_stop);
+  let focusSlice = stops;
+  if (!fitAll && bIdx >= 0) {
+    const startI = Math.max(0, bIdx - 3);
+    const endI = Math.min(stops.length, bIdx + 12);
+    focusSlice = stops.slice(startI, endI);
+  }
+  const liveCount = stops.reduce((acc, s) => acc + ((s.buses && s.buses.length) ? s.buses.length : 0), 0);
+  if (legendEl) {
+    legendEl.textContent = `${routeModalState.route}번 · 정류장 ${stops.length}개 · 운행 ${liveCount}대 (${fitAll ? '전체 노선' : '탑승 구간'})`;
+  }
+
+  const useKakao = Boolean(state.useKakao && window.kakao && window.kakao.maps && kEl);
+  if (useKakao) {
+    kEl.classList.remove('hidden');
+    if (lEl) lEl.classList.add('hidden');
+    if (!routeKakaoMap) {
+      routeKakaoMap = new window.kakao.maps.Map(kEl, {
+        center: new window.kakao.maps.LatLng(stops[0].lat, stops[0].lng),
+        level: 5,
+      });
+    } else {
+      try { routeKakaoMap.relayout(); } catch (_) {}
+    }
+    routeKakaoItems.forEach((it) => { try { it.setMap(null); } catch (_) {} });
+    routeKakaoItems = [];
+
+    const path = stops.map((s) => new window.kakao.maps.LatLng(s.lat, s.lng));
+    const poly = new window.kakao.maps.Polyline({
+      path,
+      strokeWeight: 5,
+      strokeColor: '#7e22ce',
+      strokeOpacity: 0.85,
+      strokeStyle: 'solid',
+    });
+    poly.setMap(routeKakaoMap);
+    routeKakaoItems.push(poly);
+
+    // Home reference pin
+    const homeDest = state.dests.dongtan_home || DEFAULT_DESTS.dongtan_home;
+    const hOv = new window.kakao.maps.CustomOverlay({
+      position: new window.kakao.maps.LatLng(homeDest.lat, homeDest.lng),
+      content: `<div class="home-pin" style="font-size:10.5px;padding:2px 7px;">집</div>`,
+      yAnchor: 1.2,
+      zIndex: 8,
+    });
+    hOv.setMap(routeKakaoMap);
+    routeKakaoItems.push(hOv);
+
+    stops.forEach((s) => {
+      const pos = new window.kakao.maps.LatLng(s.lat, s.lng);
+      const hasBus = s.buses && s.buses.length > 0;
+      if (s.is_board_stop) {
+        const ov = new window.kakao.maps.CustomOverlay({
+          position: pos,
+          content: `<div class="focus-stop-pin"><div class="focus-stop-bubble" style="background:#2563eb;">${s.name} · 탑승</div><div class="focus-stop-stem" style="border-top-color:#2563eb;"></div><div class="focus-stop-dot" style="background:#2563eb;"></div></div>`,
+          yAnchor: 0.92,
+          zIndex: 30,
+        });
+        ov.setMap(routeKakaoMap);
+        routeKakaoItems.push(ov);
+      } else if (hasBus) {
+        const plate = s.buses[0].plate || '운행중';
+        const ov = new window.kakao.maps.CustomOverlay({
+          position: pos,
+          content: `<div style="background:#059669;color:#fff;font-size:10.5px;font-weight:900;padding:3px 7px;border-radius:999px;border:2px solid #fff;box-shadow:0 3px 10px rgba(5,150,105,.45);white-space:nowrap;">버스 ${plate} · ${s.name.slice(0, 10)}</div>`,
+          yAnchor: 1.2,
+          zIndex: 25,
+        });
+        ov.setMap(routeKakaoMap);
+        routeKakaoItems.push(ov);
+      } else if (s.is_key_stop) {
+        const ov = new window.kakao.maps.CustomOverlay({
+          position: pos,
+          content: `<div style="background:#fff;color:#6b21a8;font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;border:1.5px solid #a855f7;box-shadow:0 2px 6px rgba(0,0,0,.14);white-space:nowrap;">${s.name.slice(0, 12)}</div>`,
+          yAnchor: 1.2,
+          zIndex: 15,
+        });
+        ov.setMap(routeKakaoMap);
+        routeKakaoItems.push(ov);
+      } else {
+        const dot = new window.kakao.maps.CustomOverlay({
+          position: pos,
+          content: `<div style="width:7px;height:7px;border-radius:50%;background:#fff;border:2px solid #7e22ce;"></div>`,
+          yAnchor: 0.5,
+          zIndex: 5,
+        });
+        dot.setMap(routeKakaoMap);
+        routeKakaoItems.push(dot);
+      }
+    });
+
+    const bounds = new window.kakao.maps.LatLngBounds();
+    focusSlice.forEach((s) => bounds.extend(new window.kakao.maps.LatLng(s.lat, s.lng)));
+    routeKakaoMap.setBounds(bounds, 46, 26, 46, 26);
+    return;
+  }
+
+  // Leaflet fallback
+  if (!window.L || !lEl) return;
+  if (kEl) kEl.classList.add('hidden');
+  lEl.classList.remove('hidden');
+  if (!routeLeafletMap) {
+    routeLeafletMap = L.map('routeLeafletMap', { zoomControl: false }).setView([stops[0].lat, stops[0].lng], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(routeLeafletMap);
+  } else {
+    try { routeLeafletMap.invalidateSize(); } catch (_) {}
+  }
+  routeLeafletItems.forEach((l) => { try { routeLeafletMap.removeLayer(l); } catch (_) {} });
+  routeLeafletItems = [];
+
+  const latlngs = stops.map((s) => [s.lat, s.lng]);
+  routeLeafletItems.push(L.polyline(latlngs, { color: '#7e22ce', weight: 5, opacity: 0.85 }).addTo(routeLeafletMap));
+
+  stops.forEach((s) => {
+    const hasBus = s.buses && s.buses.length > 0;
+    if (s.is_board_stop) {
+      const ic = L.divIcon({
+        className: '',
+        html: `<div class="focus-stop-pin"><div class="focus-stop-bubble" style="background:#2563eb;">${s.name} · 탑승</div><div class="focus-stop-stem" style="border-top-color:#2563eb;"></div><div class="focus-stop-dot" style="background:#2563eb;"></div></div>`,
+        iconSize: [160, 48],
+        iconAnchor: [80, 44],
+      });
+      routeLeafletItems.push(L.marker([s.lat, s.lng], { icon: ic, zIndexOffset: 900 }).addTo(routeLeafletMap));
+    } else if (hasBus) {
+      const plate = s.buses[0].plate || '운행중';
+      const ic = L.divIcon({
+        className: '',
+        html: `<div style="background:#059669;color:#fff;font-size:10.5px;font-weight:900;padding:3px 7px;border-radius:999px;border:2px solid #fff;white-space:nowrap;">버스 ${plate}</div>`,
+      });
+      routeLeafletItems.push(L.marker([s.lat, s.lng], { icon: ic, zIndexOffset: 800 }).addTo(routeLeafletMap));
+    } else if (s.is_key_stop) {
+      const ic = L.divIcon({
+        className: '',
+        html: `<div style="background:#fff;color:#6b21a8;font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;border:1.5px solid #a855f7;white-space:nowrap;">${s.name.slice(0, 11)}</div>`,
+      });
+      routeLeafletItems.push(L.marker([s.lat, s.lng], { icon: ic, zIndexOffset: 500 }).addTo(routeLeafletMap));
+    } else {
+      routeLeafletItems.push(L.circleMarker([s.lat, s.lng], { radius: 3.5, color: '#7e22ce', fillColor: '#fff', fillOpacity: 1, weight: 2 }).addTo(routeLeafletMap));
+    }
+  });
+  routeLeafletMap.fitBounds(focusSlice.map((s) => [s.lat, s.lng]), { padding: [36, 36] });
 }
 
 function renderBusRouteSheet() {
@@ -851,11 +1036,12 @@ function renderBusRouteSheet() {
 
   // Auto-scroll right to the boarding stop so user immediately sees upcoming stops & live buses
   const anchor = bodyEl.querySelector('[data-board-anchor="1"]');
-  if (anchor) {
+  if (anchor && routeModalState.view === 'list') {
     setTimeout(() => {
       try { anchor.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
     }, 60);
   }
+  applyRouteViewTabUI();
 }
 
 async function openBusRouteModal({ route, stopId = '', stopName = '', stopLat = null, stopLng = null }) {
@@ -867,7 +1053,9 @@ async function openBusRouteModal({ route, stopId = '', stopName = '', stopLat = 
   const mapBtn = document.getElementById('btnRouteShowMap');
   if (!modal || !route) return;
 
-  routeModalState = { route, stopId, stopName, stopLat, stopLng, dir: 'up', data: null };
+  const prevView = (routeModalState.route === route && routeModalState.view) ? routeModalState.view : 'list';
+  routeModalState = { route, stopId, stopName, stopLat, stopLng, dir: 'up', view: prevView, fitAll: false, data: null };
+  applyRouteViewTabUI();
   modal.classList.remove('hidden');
   if (noEl) noEl.textContent = route;
   if (titleEl) titleEl.textContent = `${route}번 버스 노선`;
@@ -1811,6 +1999,16 @@ async function boot() {
       if (routeModalState.route) openBusRouteModal(routeModalState);
     });
   }
+  document.querySelectorAll('#busRouteModal .route-view-tab[data-rview]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      routeModalState.view = btn.dataset.rview || 'list';
+      applyRouteViewTabUI();
+    });
+  });
+  const btnRouteMapFocus = document.getElementById('btnRouteMapFocus');
+  const btnRouteMapFitAll = document.getElementById('btnRouteMapFitAll');
+  if (btnRouteMapFocus) btnRouteMapFocus.addEventListener('click', () => renderBusRouteMap(false));
+  if (btnRouteMapFitAll) btnRouteMapFitAll.addEventListener('click', () => renderBusRouteMap(true));
   if (btnRouteMap) {
     btnRouteMap.addEventListener('click', () => {
       const { stopLat, stopLng, stopName, route } = routeModalState;
