@@ -860,14 +860,14 @@ async function fetchHomeBuses(forceRefresh = false) {
 }
 
 const HOME_BUS_RIDE_MIN = {
-  '208': 12,
-  '7-1A': 15,
-  'H12': 16,
-  '200': 17,
-  '709-1': 17,
-  '205': 17,
-  '9': 17,
-  '동탄1순환 (B)': 20,
+  '208': 9,
+  '7-1A': 11,
+  'H12': 13,
+  '200': 10,
+  '709-1': 10,
+  '205': 10,
+  '9': 10,
+  '동탄1순환 (B)': 13,
 };
 
 function getNowKstMinutes() {
@@ -1007,12 +1007,12 @@ function renderTrainBusPlanner(isLoading = false) {
 
   // Branch A: 동탄역 출발 (집 → 동탄역 GTX-A)
   if (stCode === 'X111') {
-    const PLATFORM_MIN = 6; // 동탄역 정류장 하차 → 지하 6층 GTX 승강장
+    const PLATFORM_MIN = 5; // 동탄역 정류장 하차 → 지하 6층 GTX 승강장 (실측 반영)
     const allBuses = (state.homeBusCache && Array.isArray(state.homeBusCache.buses)) ? state.homeBusCache.buses : [];
     const gtxBuses = allBuses.filter((b) => (b.tags || []).includes('gtx'));
-    const liveRides = gtxBuses.map((b) => b.ride_min || HOME_BUS_RIDE_MIN[b.route] || 17);
-    const typRide = liveRides.length ? Math.round(liveRides.reduce((a, b) => a + b, 0) / liveRides.length) : 17;
-    const minRide = liveRides.length ? Math.min(...liveRides) : 12;
+    const liveRides = gtxBuses.map((b) => b.ride_min || HOME_BUS_RIDE_MIN[b.route] || 11);
+    const typRide = liveRides.length ? Math.round(liveRides.reduce((a, b) => a + b, 0) / liveRides.length) : 11;
+    const minRide = liveRides.length ? Math.min(...liveRides) : 9;
     const recOffset = typRide + PLATFORM_MIN + 6;
     const deadOffset = minRide + PLATFORM_MIN + 2;
     const recLeaveClock = formatClockMin(trainMin - recOffset);
@@ -1138,7 +1138,7 @@ function renderTrainBusPlanner(isLoading = false) {
                     <div style="font-size:10.5px; color:#334155; margin-top:1px;">
                       ${b.stop_short}(도보 ${c.walkMin}분) · ${c.isSecond ? '다음차 ' : ''}${c.waitMin}분 후 도착
                     </div>
-                    <div style="font-size:10px; color:#64748b;">버스 ${c.rideMin}분 + 승강장 6분 → ${c.arriveClock} 도착</div>
+                    <div style="font-size:10px; color:#64748b;">버스 ${c.rideMin}분 + 승강장 ${PLATFORM_MIN}분 → ${c.arriveClock} 도착</div>
                   </div>
                 </div>
                 <div style="text-align:right; flex-shrink:0;">
@@ -1181,7 +1181,7 @@ function renderTrainBusPlanner(isLoading = false) {
           </div>
           <div class="train-plan-stat">
             <div class="train-plan-stat-lbl">정류장 탑승 마지노선</div>
-            <div class="train-plan-stat-val">${deadlineBoardClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(실시간+승강장 6분)</span></div>
+            <div class="train-plan-stat-val">${deadlineBoardClock} <span style="font-size:10.5px; font-weight:700; color:#64748b;">(실시간+승강장 ${PLATFORM_MIN}분)</span></div>
           </div>
         </div>
         ${bodyHtml}
