@@ -61,6 +61,7 @@ let state = {
   returnTripCache: null,
   returnOrigin: 'auto', // auto | dku | swu | dongtan_stn
   mapCollapsed: localStorage.getItem('homego_map_collapsed') === '1',
+  focusStop: null, // { lat, lng, name, route }
 };
 
 let leafletMap = null;
@@ -220,6 +221,24 @@ function renderKakaoMarkers() {
     kakaoOverlays.push(ov);
   });
 
+  if (state.focusStop && state.focusStop.lat && state.focusStop.lng) {
+    const fp = new window.kakao.maps.LatLng(state.focusStop.lat, state.focusStop.lng);
+    const lbl = state.focusStop.route
+      ? `${state.focusStop.name || '정류장'} · ${state.focusStop.route}번 탑승`
+      : `${state.focusStop.name || '선택한 정류장'}`;
+    const fov = new window.kakao.maps.CustomOverlay({
+      position: fp,
+      content: `<div class="focus-stop-pin"><div class="focus-stop-bubble">${lbl}</div><div class="focus-stop-stem"></div><div class="focus-stop-dot"></div></div>`,
+      yAnchor: 0.92,
+      zIndex: 999,
+    });
+    fov.setMap(kakaoMap);
+    kakaoOverlays.push(fov);
+    kakaoMap.setCenter(fp);
+    kakaoMap.setLevel(2);
+    return;
+  }
+
   if (state.myLat != null) {
     const km = haversineKm(state.myLat, state.myLng, dest.lat, dest.lng);
     if (km < 90) {
@@ -282,6 +301,35 @@ function renderLeafletMarkers() {
     });
     leafletLayers.push(L.marker([st.lat, st.lng], { icon: ic }).addTo(leafletMap));
   });
+
+  if (state.focusStop && state.focusStop.lat && state.focusStop.lng) {
+    const lbl = state.focusStop.route
+      ? `${state.focusStop.name || '정류장'} · ${state.focusStop.route}번 탑승`
+      : `${state.focusStop.name || '선택한 정류장'}`;
+    const fic = L.divIcon({
+      className: '',
+      html: `<div class="focus-stop-pin"><div class="focus-stop-bubble">${lbl}</div><div class="focus-stop-stem"></div><div class="focus-stop-dot"></div></div>`,
+      iconSize: [180, 50],
+      iconAnchor: [90, 44],
+    });
+    leafletLayers.push(L.marker([state.focusStop.lat, state.focusStop.lng], { icon: fic, zIndexOffset: 1000 }).addTo(leafletMap));
+    leafletMap.setView([state.focusStop.lat, state.focusStop.lng], 17, { animate: true });
+  }
+}
+
+function focusStopOnMap({ lat, lng, name = '', route = '' }) {
+  if (!lat || !lng) return;
+  state.focusStop = { lat: Number(lat), lng: Number(lng), name, route };
+  if (state.mapCollapsed) {
+    state.mapCollapsed = false;
+    localStorage.setItem('homego_map_collapsed', '0');
+    applyMapCollapsedUI();
+  } else {
+    renderMap();
+  }
+  try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) {}
+  const msg = route ? `${name || '정류장'} (${route}번 탑승 위치)` : `${name || '정류장'} 위치를 표시했습니다`;
+  showToast(msg);
 }
 
 function panToCoord(lat, lng) {
@@ -327,6 +375,7 @@ function updateDestUI() {
   renderMap();
   const isHomeTab = state.destId === 'dongtan_home';
   state.selectedTrainTime = null;
+  state.focusStop = null;
   const homeCard = document.getElementById('homeBusCard');
   const retCard = document.getElementById('returnBusCard');
   if (homeCard) homeCard.classList.toggle('hidden', isHomeTab);
@@ -1450,7 +1499,7 @@ function renderNearbyAndRoutes() {
     listEl.querySelectorAll('.stop-item').forEach((el) => {
       el.addEventListener('click', () => {
         const st = state.nearby[Number(el.dataset.idx)];
-        if (st && st.lat && st.lng) panToCoord(st.lat, st.lng);
+        if (st && st.lat && st.lng) focusStopOnMap({ lat: st.lat, lng: st.lng, name: st.name });
       });
     });
   }
@@ -1736,10 +1785,14 @@ async function boot() {
     });
   });
   document.getElementById('btnRecenter').addEventListener('click', () => {
-    if (state.myLat != null) panToCoord(state.myLat, state.myLng);
+    state.focusStop = null;
+    if (state.myLat != null) { renderMap(); panToCoord(state.myLat, state.myLng); }
     else requestGps();
   });
-  document.getElementById('btnFitBoth').addEventListener('click', renderMap);
+  document.getElementById('btnFitBoth').addEventListener('click', () => {
+    state.focusStop = null;
+    renderMap();
+  });
   const routeModal = document.getElementById('busRouteModal');
   const btnCloseRoute = document.getElementById('btnCloseRouteModal');
   const btnRefreshRoute = document.getElementById('btnRouteRefresh');
@@ -1757,16 +1810,10 @@ async function boot() {
   }
   if (btnRouteMap) {
     btnRouteMap.addEventListener('click', () => {
-      const { stopLat, stopLng, stopName } = routeModalState;
+      const { stopLat, stopLng, stopName, route } = routeModalState;
       closeBusRouteModal();
       if (stopLat && stopLng) {
-        if (state.mapCollapsed) {
-          state.mapCollapsed = false;
-          localStorage.setItem('homego_map_collapsed', '0');
-          applyMapCollapsedUI();
-        }
-        setTimeout(() => panToCoord(stopLat, stopLng), 120);
-        showToast(`${stopName || '탑승 정류장'} 위치를 지도에 표시했습니다`);
+        focusStopOnMap({ lat: stopLat, lng: stopLng, name: stopName, route });
       }
     });
   }

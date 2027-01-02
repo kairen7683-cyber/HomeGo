@@ -428,6 +428,24 @@
       padding: 4px 9px; border-radius: 999px; border: 2px solid #fff;
       box-shadow: 0 3px 10px rgba(239,68,68,.4); white-space: nowrap;
     }
+    .focus-stop-pin {
+      display: flex; flex-direction: column; align-items: center; pointer-events: none;
+    }
+    .focus-stop-bubble {
+      background: #7e22ce; color: #fff; font-weight: 900; font-size: 12px;
+      padding: 5px 11px; border-radius: 999px; border: 2px solid #fff;
+      box-shadow: 0 4px 14px rgba(126,34,206,.45); white-space: nowrap;
+    }
+    .focus-stop-stem {
+      width: 0; height: 0; border-left: 6px solid transparent;
+      border-right: 6px solid transparent; border-top: 7px solid #7e22ce;
+      margin-top: -1px;
+    }
+    .focus-stop-dot {
+      width: 14px; height: 14px; border-radius: 50%; background: #7e22ce;
+      border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(126,34,206,.32);
+      margin-top: 2px;
+    }
   </style>
 </head>
 <body>
@@ -626,6 +644,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
-const CACHE = 'homego-v17';
-const ASSETS = ['./', './index.html', './app.js?v=17', './manifest.json', './icon-192.png'];
+const CACHE = 'homego-v18';
+const ASSETS = ['./', './index.html', './app.js?v=18', './manifest.json', './icon-192.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
