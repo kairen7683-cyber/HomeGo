@@ -1563,6 +1563,12 @@ async function pingDad() {
 
 async function boot() {
   if ('serviceWorker' in navigator) {
+    let swReloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swReloading) return;
+      swReloading = true;
+      window.location.reload();
+    });
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
