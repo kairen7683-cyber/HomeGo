@@ -495,23 +495,37 @@ function renderGuseongTransferUI() {
     if (autoList) {
       const shown = list.filter((b) => b.has_arrival || b.route === '502' || b.route === '24').slice(0, 5);
       autoList.innerHTML = shown.map(renderBusRowHtml).join('');
+      autoList.querySelectorAll('.bus-row[data-route]').forEach((row) => {
+        row.addEventListener('click', () => {
+          openBusRouteModal({
+            route: row.dataset.route,
+            stopId: row.dataset.sid || '',
+            stopName: row.dataset.sname || '',
+            stopLat: parseFloat(row.dataset.slat) || null,
+            stopLng: parseFloat(row.dataset.slng) || null,
+          });
+        });
+      });
     }
   } else if (autoCard) {
     autoCard.classList.add('hidden');
   }
 
-  // 2) Always render live 구성역·죽전역 transfer bus strip inside the 단국대 GTX-A card
+  // 2) Always render ONLY direct (no-transfer) 구성역 -> 단국대 buses in the main strip; keep 죽전역 transfer collapsed
   if (inlineBox && isDku) {
-    const pickG = gBuses.filter((b) => b.has_arrival || b.route === '502').slice(0, 3);
+    const campusDirect = gBuses.filter((b) => b.route === '502');
+    const gateDirect = gBuses.filter((b) => b.route !== '502' && b.has_arrival).slice(0, 4);
+    const pickG = [...campusDirect, ...gateDirect];
     const pickJ = jBuses.filter((b) => b.has_arrival || b.route === '24').slice(0, 3);
     const mkRow = (b) => {
       const soon = b.has_arrival && b.arrival_sec <= 300;
+      const isCampus = b.route === '502' || b.route === '24' || b.route === '720-3';
       return `
-        <div class="transfer-mini-row">
+        <div class="transfer-mini-row" style="cursor:pointer;" data-route="${b.route}" data-sid="${b.stop_id || ''}" data-slat="${b.stop_lat || ''}" data-slng="${b.stop_lng || ''}" data-sname="${b.stop_short || ''}">
           <div style="display:flex; align-items:center; gap:6px; min-width:0;">
-            <span class="bus-no ${b.route === '502' || b.route === '24' || b.route === '720-3' ? 'is-blue' : ''}" style="min-width:48px; font-size:11.5px; padding:2px 6px;">${b.route}</span>
+            <span class="bus-no ${isCampus ? 'is-blue' : ''}" style="min-width:48px; font-size:11.5px; padding:2px 6px;">${b.route}</span>
             <div style="min-width:0;">
-              <div style="font-weight:800; color:#0f172a; font-size:11.5px;">${b.stop_short}</div>
+              <div style="font-weight:800; color:#0f172a; font-size:11.5px;">${b.stop_short}${b.route === '502' ? ' · 교내 직행' : ' · 환승 없음'}</div>
               <div style="font-size:10px; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${b.dest_label}</div>
             </div>
           </div>
@@ -522,18 +536,39 @@ function renderGuseongTransferUI() {
         </div>`;
     };
     const distInfo = d.dist_guseong_m != null
-      ? `구성역까지 ${(d.dist_guseong_m / 1000).toFixed(1)}km · 접근 시 상단 자동 표시`
-      : '구성역 반경 3km 진입 시 상단 자동 표시';
+      ? `구성역 ${(d.dist_guseong_m / 1000).toFixed(1)}km · 탭하면 노선`
+      : '구성역 3번출구 · 탭하면 노선';
+    const jukjeonDetails = pickJ.length
+      ? `<details style="margin-top:7px;">
+           <summary style="font-size:10.5px; font-weight:800; color:#475569; cursor:pointer;">죽전역 환승 시 (수인분당선 2정거장 → 24·720-3·59번)</summary>
+           <div class="transfer-mini-grid" style="margin-top:5px;">${pickJ.map(mkRow).join('')}</div>
+         </details>`
+      : '';
     inlineBox.innerHTML = `
       <div class="transfer-mini-box">
         <div class="transfer-mini-head">
-          <span>구성역 · 죽전역 실시간 연계 버스 (${d.updated_at})</span>
+          <span>구성역 → 단국대 직행 버스 (${d.updated_at})</span>
           <span style="font-size:10px; font-weight:700; color:#047857;">${distInfo}</span>
         </div>
-        <div class="transfer-mini-grid">
-          ${[...pickG, ...pickJ].map(mkRow).join('')}
+        <div style="font-size:10.5px; color:#065f46; margin-bottom:5px; line-height:1.35;">
+          교내 직행은 <strong>502번</strong> 유일 · <strong>68·27·29·57-2·116-3·820번</strong>은 단국대입구(6정거장) 직행
         </div>
+        <div class="transfer-mini-grid">
+          ${pickG.map(mkRow).join('')}
+        </div>
+        ${jukjeonDetails}
       </div>`;
+    inlineBox.querySelectorAll('.transfer-mini-row[data-route]').forEach((row) => {
+      row.addEventListener('click', () => {
+        openBusRouteModal({
+          route: row.dataset.route,
+          stopId: row.dataset.sid || '',
+          stopName: row.dataset.sname || '',
+          stopLat: parseFloat(row.dataset.slat) || null,
+          stopLng: parseFloat(row.dataset.slng) || null,
+        });
+      });
+    });
   }
 }
 
@@ -1307,9 +1342,13 @@ async function fetchGtxGuide() {
       </div>
     `).join('');
 
-    const linksHtml = (g.quick_links || []).map((l) => `
-      <a class="gtx-link" href="${l.url}" target="_blank" rel="noopener">${l.label} →</a>
-    `).join('');
+    const quickLinks = Array.isArray(g.quick_links) ? g.quick_links : [];
+    const linksHtml = quickLinks.map((l, idx) => {
+      if (l.provider === 'kakao' || l.provider === 'naver') {
+        return `<button type="button" class="gtx-link" style="cursor:pointer; font-family:inherit;" data-qlink-idx="${idx}">${l.label} →</button>`;
+      }
+      return `<a class="gtx-link" href="${l.url}" target="_blank" rel="noopener">${l.label} →</a>`;
+    }).join('');
 
     const hourlyHtml = (tt.hourly || []).map((h) => `
       <div class="gtx-tt-row">
@@ -1363,6 +1402,13 @@ async function fetchGtxGuide() {
       renderTrainBusPlanner();
     }
 
+    bodyEl.querySelectorAll('[data-qlink-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const l = quickLinks[Number(btn.dataset.qlinkIdx)];
+        if (!l) return;
+        openQuickMapAppLink(l);
+      });
+    });
     bodyEl.querySelectorAll('.gtx-day-btn[data-day]').forEach((b) => {
       b.addEventListener('click', () => {
         state.gtxDayType = b.dataset.day;
@@ -1490,6 +1536,32 @@ function openAppWithFallback(appUrl, webUrl) {
       window.open(webUrl, '_blank', 'noopener');
     }
   }, 1300);
+}
+
+function openQuickMapAppLink(l) {
+  const slat = l.slat != null ? l.slat : state.myLat;
+  const slng = l.slng != null ? l.slng : state.myLng;
+  const sname = encodeURIComponent(l.sname || '현재위치');
+  const dlat = l.dlat;
+  const dlng = l.dlng;
+  const dname = encodeURIComponent(l.dname || '');
+  if (l.provider === 'kakao' && dlat && dlng) {
+    const appUrl = (slat != null && slng != null)
+      ? `kakaomap://route?sp=${Number(slat).toFixed(6)},${Number(slng).toFixed(6)}&ep=${Number(dlat).toFixed(6)},${Number(dlng).toFixed(6)}&by=PUBLICTRANSIT`
+      : `kakaomap://look?p=${Number(dlat).toFixed(6)},${Number(dlng).toFixed(6)}`;
+    const webUrl = l.url || `https://map.kakao.com/link/to/${dname},${dlat},${dlng}`;
+    openAppWithFallback(appUrl, webUrl);
+    return;
+  }
+  if (l.provider === 'naver' && dlat && dlng) {
+    const appUrl = (slat != null && slng != null)
+      ? `nmap://route/public?slat=${Number(slat).toFixed(6)}&slng=${Number(slng).toFixed(6)}&sname=${sname}&dlat=${Number(dlat).toFixed(6)}&dlng=${Number(dlng).toFixed(6)}&dname=${dname}&appname=homego`
+      : `nmap://place?lat=${Number(dlat).toFixed(6)}&lng=${Number(dlng).toFixed(6)}&name=${dname}&appname=homego`;
+    const webUrl = l.url || `https://map.naver.com/p/search/${dname}`;
+    openAppWithFallback(appUrl, webUrl);
+    return;
+  }
+  if (l.url) window.open(l.url, '_blank', 'noopener');
 }
 
 function openKakaoTransit() {
