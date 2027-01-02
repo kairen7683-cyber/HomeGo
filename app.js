@@ -395,11 +395,15 @@ function renderReturnTripUI() {
     listEl.innerHTML = buses.length
       ? buses.slice(0, 7).map(renderBusRowHtml).join('')
       : `<div style="font-size:12px; color:#64748b; padding:6px 2px;">현재 운행 중인 도착정보가 없습니다.</div>`;
-    listEl.querySelectorAll('.bus-row[data-slat]').forEach((row) => {
+    listEl.querySelectorAll('.bus-row[data-route]').forEach((row) => {
       row.addEventListener('click', () => {
-        const lat = parseFloat(row.dataset.slat);
-        const lng = parseFloat(row.dataset.slng);
-        if (lat && lng) { panToCoord(lat, lng); showToast(`${row.dataset.sname || ''} 정류장으로 이동했습니다`); }
+        openBusRouteModal({
+          route: row.dataset.route,
+          stopId: row.dataset.sid || '',
+          stopName: row.dataset.sname || '',
+          stopLat: parseFloat(row.dataset.slat) || null,
+          stopLng: parseFloat(row.dataset.slng) || null,
+        });
       });
     });
   }
@@ -571,7 +575,7 @@ function renderBusRowHtml(b) {
     ? `다음 ${b.next_arrival_text}${b.next_seat_text ? ' · ' + b.next_seat_text : ''}`
     : (b.has_arrival ? '' : '현재 대기/미운행');
   return `
-    <div class="bus-row ${b.has_arrival ? '' : 'is-empty'}" data-slat="${b.stop_lat}" data-slng="${b.stop_lng}" data-sname="${b.stop_short}">
+    <div class="bus-row ${b.has_arrival ? '' : 'is-empty'}" data-route="${b.route.replace(' (출근)', '')}" data-sid="${b.stop_id || ''}" data-slat="${b.stop_lat || ''}" data-slng="${b.stop_lng || ''}" data-sname="${b.stop_short || ''}">
       <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
         <span class="bus-no ${busColorClass(b)}">${b.route.replace(' (출근)', '')}</span>
         <div style="min-width:0; flex:1;">
@@ -604,11 +608,11 @@ function renderHomeBusList() {
   if (subEl) {
     const labelMap = {
       smart: state.destId === 'dku_jukjeon'
-        ? '단국대·동탄역(GTX) 추천 버스 (정류장 탭하면 지도 이동)'
-        : (state.destId === 'swu' ? '강남·동탄역(GTX) 추천 버스 (정류장 탭하면 지도 이동)' : '집 앞 4개 정류장 도착 빠른 순'),
-      gtx: '동탄역(GTX) 가는 버스 모음 · 신일유토빌정문(200·9·205·709-1) / 잎새(7-1A) / 예당(H12)',
-      seoul: '강남·서울역·판교 광역버스 · 예당마을(중) / 신일유토빌정문(1551)',
-      by_stop: '집 앞 4개 정류장별 전체 노선 실시간 현황',
+        ? '단국대·동탄역(GTX) 추천 버스 (버스 탭하면 실시간 노선 보기)'
+        : (state.destId === 'swu' ? '강남·동탄역(GTX) 추천 버스 (버스 탭하면 실시간 노선 보기)' : '집 앞 4개 정류장 도착 빠른 순 (탭하면 노선 보기)'),
+      gtx: '동탄역(GTX) 가는 버스 · 탭하면 정류장 순서·현재 위치 표시',
+      seoul: '강남·서울역·판교 광역버스 · 탭하면 실시간 노선 보기',
+      by_stop: '집 앞 4개 정류장별 전체 노선 · 탭하면 실시간 노선 보기',
     };
     subEl.textContent = `${labelMap[f] || ''} · ${data.updated_at || ''} 기준`;
   }
@@ -657,17 +661,151 @@ function renderHomeBusList() {
   }
 
   listEl.innerHTML = html;
-  listEl.querySelectorAll('.bus-row[data-slat]').forEach((row) => {
+  listEl.querySelectorAll('.bus-row[data-route]').forEach((row) => {
     row.addEventListener('click', () => {
-      const lat = parseFloat(row.dataset.slat);
-      const lng = parseFloat(row.dataset.slng);
-      const nm = row.dataset.sname || '';
-      if (lat && lng) {
-        panToCoord(lat, lng);
-        showToast(`${nm} 정류장 위치로 이동했습니다`);
-      }
+      openBusRouteModal({
+        route: row.dataset.route,
+        stopId: row.dataset.sid || '',
+        stopName: row.dataset.sname || '',
+        stopLat: parseFloat(row.dataset.slat) || null,
+        stopLng: parseFloat(row.dataset.slng) || null,
+      });
     });
   });
+}
+
+let routeModalState = {
+  route: '',
+  stopId: '',
+  stopName: '',
+  stopLat: null,
+  stopLng: null,
+  dir: 'up',
+  data: null,
+};
+
+function closeBusRouteModal() {
+  const modal = document.getElementById('busRouteModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function renderBusRouteSheet() {
+  const bodyEl = document.getElementById('routeModalBody');
+  const metaEl = document.getElementById('routeMetaBar');
+  const tabsEl = document.getElementById('routeDirTabs');
+  const titleEl = document.getElementById('routeModalTitle');
+  const subEl = document.getElementById('routeModalSub');
+  const d = routeModalState.data;
+  if (!bodyEl || !d) return;
+
+  if (!d.ok) {
+    bodyEl.innerHTML = `<div style="font-size:12.5px; color:#dc2626; padding:20px 6px; text-align:center;">${d.error || '노선 정보를 불러오지 못했습니다.'}</div>`;
+    return;
+  }
+
+  if (titleEl) titleEl.textContent = `${d.route_name}번 노선 · ${d.start_stop || ''} ↔ ${d.end_stop || ''}`;
+  if (subEl) subEl.textContent = `현재 ${d.total_live_buses || 0}대 운행 중 · ${routeModalState.stopName || '탑승 정류장'} 기준`;
+  if (metaEl) {
+    metaEl.innerHTML = `
+      <span>첫차 ${d.first_time || '-'}</span>
+      <span>막차 ${d.last_time || '-'}</span>
+      <span>배차 ${d.interval || '-'}</span>
+      ${d.company ? `<span>${d.company}</span>` : ''}
+    `;
+  }
+
+  const upStops = Array.isArray(d.up_stops) ? d.up_stops : [];
+  const dnStops = Array.isArray(d.down_stops) ? d.down_stops : [];
+  if (tabsEl) {
+    if (upStops.length && dnStops.length) {
+      tabsEl.classList.remove('hidden');
+      tabsEl.innerHTML = `
+        <button type="button" class="route-dir-btn ${routeModalState.dir === 'up' ? 'active' : ''}" data-rdir="up">${d.up_label || '상행'}</button>
+        <button type="button" class="route-dir-btn ${routeModalState.dir === 'down' ? 'active' : ''}" data-rdir="down">${d.down_label || '하행'}</button>
+      `;
+      tabsEl.querySelectorAll('[data-rdir]').forEach((b) => {
+        b.addEventListener('click', () => {
+          routeModalState.dir = b.dataset.rdir;
+          renderBusRouteSheet();
+        });
+      });
+    } else {
+      tabsEl.classList.add('hidden');
+    }
+  }
+
+  const stops = routeModalState.dir === 'down' && dnStops.length ? dnStops : upStops;
+  if (!stops.length) {
+    bodyEl.innerHTML = `<div style="font-size:12px; color:#64748b; text-align:center; padding:24px 0;">표시할 정류장 정보가 없습니다.</div>`;
+    return;
+  }
+
+  bodyEl.innerHTML = stops.map((s) => {
+    const cls = s.is_board_stop ? 'is-board' : (s.is_key_stop ? 'is-key' : '');
+    const pill = s.is_board_stop
+      ? `<span class="rt-pill board">탑승 정류장</span>`
+      : (s.is_key_stop ? `<span class="rt-pill key">주요 거점</span>` : '');
+    const busesHtml = (s.buses && s.buses.length)
+      ? `<div class="rt-buses">${s.buses.map((vb) => {
+          const parts = [`운행 중`];
+          if (vb.plate) parts.push(vb.plate);
+          if (vb.seat != null) parts.push(`${vb.seat}석`);
+          else if (vb.low_bus) parts.push('저상');
+          return `<span class="rt-bus-tag">${parts.join(' · ')}</span>`;
+        }).join('')}</div>`
+      : '';
+    return `
+      <div class="rt-stop ${cls}" ${s.is_board_stop ? 'data-board-anchor="1"' : ''}>
+        <div class="rt-rail"><span class="rt-dot"></span><span class="rt-line"></span></div>
+        <div style="min-width:0; flex:1;">
+          <div class="rt-name">${s.name}${pill}</div>
+          <div class="rt-ars">${s.seq}번 정류장${s.ars_id ? ' · ' + s.ars_id : ''}</div>
+          ${busesHtml}
+        </div>
+      </div>`;
+  }).join('');
+
+  // Auto-scroll right to the boarding stop so user immediately sees upcoming stops & live buses
+  const anchor = bodyEl.querySelector('[data-board-anchor="1"]');
+  if (anchor) {
+    setTimeout(() => {
+      try { anchor.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
+    }, 60);
+  }
+}
+
+async function openBusRouteModal({ route, stopId = '', stopName = '', stopLat = null, stopLng = null }) {
+  const modal = document.getElementById('busRouteModal');
+  const noEl = document.getElementById('routeModalNo');
+  const titleEl = document.getElementById('routeModalTitle');
+  const subEl = document.getElementById('routeModalSub');
+  const bodyEl = document.getElementById('routeModalBody');
+  const mapBtn = document.getElementById('btnRouteShowMap');
+  if (!modal || !route) return;
+
+  routeModalState = { route, stopId, stopName, stopLat, stopLng, dir: 'up', data: null };
+  modal.classList.remove('hidden');
+  if (noEl) noEl.textContent = route;
+  if (titleEl) titleEl.textContent = `${route}번 버스 노선`;
+  if (subEl) subEl.textContent = `${stopName || ''} 기준 실시간 노선 조회 중...`;
+  if (mapBtn) mapBtn.classList.toggle('hidden', !(stopLat && stopLng));
+  if (bodyEl) {
+    bodyEl.innerHTML = `<div style="font-size:12px; color:#64748b; text-align:center; padding:28px 0;">실시간 정류장 순서와 운행 중인 버스 위치를 불러오는 중...</div>`;
+  }
+
+  try {
+    const qs = new URLSearchParams({ route, stop_id: stopId, stop_name: stopName });
+    const res = await fetch(`${API_BASE}/api/homego/bus-route?${qs.toString()}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    routeModalState.data = data;
+    routeModalState.dir = data.active_dir || 'up';
+    renderBusRouteSheet();
+  } catch (e) {
+    if (bodyEl) {
+      bodyEl.innerHTML = `<div style="font-size:12.5px; color:#dc2626; padding:20px 6px; text-align:center;">노선 조회 실패: ${e.message || e}</div>`;
+    }
+  }
 }
 
 async function fetchHomeBuses(forceRefresh = false) {
@@ -957,7 +1095,7 @@ function renderTrainBusPlanner(isLoading = false) {
               ? '지금 바로 집에서 출발'
               : `${c.leaveIn}분 뒤 집 출발 (${c.leaveClock})`;
             return `
-              <div class="train-plan-row ${rowCls}" data-slat="${b.stop_lat}" data-slng="${b.stop_lng}" data-sname="${b.stop_short}">
+              <div class="train-plan-row ${rowCls}" data-route="${b.route.replace(' (출근)', '')}" data-sid="${b.stop_id || ''}" data-slat="${b.stop_lat || ''}" data-slng="${b.stop_lng || ''}" data-sname="${b.stop_short || ''}">
                 <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
                   <span class="bus-no is-purple" style="min-width:52px; font-size:12px; padding:3px 7px;">${b.route.replace(' (출근)', '')}</span>
                   <div style="min-width:0; flex:1;">
@@ -1103,14 +1241,15 @@ function renderTrainBusPlanner(isLoading = false) {
       renderTrainBusPlanner();
     });
   }
-  box.querySelectorAll('.train-plan-row[data-slat]').forEach((row) => {
+  box.querySelectorAll('.train-plan-row[data-route]').forEach((row) => {
     row.addEventListener('click', () => {
-      const lat = parseFloat(row.dataset.slat);
-      const lng = parseFloat(row.dataset.slng);
-      if (lat && lng) {
-        panToCoord(lat, lng);
-        showToast(`${row.dataset.sname || ''} 정류장으로 이동했습니다`);
-      }
+      openBusRouteModal({
+        route: row.dataset.route,
+        stopId: row.dataset.sid || '',
+        stopName: row.dataset.sname || '',
+        stopLat: parseFloat(row.dataset.slat) || null,
+        stopLng: parseFloat(row.dataset.slng) || null,
+      });
     });
   });
   box.querySelectorAll('.plan-jump-btn[data-jump-time]').forEach((btn) => {
@@ -1523,11 +1662,41 @@ async function boot() {
     else requestGps();
   });
   document.getElementById('btnFitBoth').addEventListener('click', renderMap);
+  const routeModal = document.getElementById('busRouteModal');
+  const btnCloseRoute = document.getElementById('btnCloseRouteModal');
+  const btnRefreshRoute = document.getElementById('btnRouteRefresh');
+  const btnRouteMap = document.getElementById('btnRouteShowMap');
+  if (btnCloseRoute) btnCloseRoute.addEventListener('click', closeBusRouteModal);
+  if (routeModal) {
+    routeModal.addEventListener('click', (e) => {
+      if (e.target === routeModal) closeBusRouteModal();
+    });
+  }
+  if (btnRefreshRoute) {
+    btnRefreshRoute.addEventListener('click', () => {
+      if (routeModalState.route) openBusRouteModal(routeModalState);
+    });
+  }
+  if (btnRouteMap) {
+    btnRouteMap.addEventListener('click', () => {
+      const { stopLat, stopLng, stopName } = routeModalState;
+      closeBusRouteModal();
+      if (stopLat && stopLng) {
+        if (state.mapCollapsed) {
+          state.mapCollapsed = false;
+          localStorage.setItem('homego_map_collapsed', '0');
+          applyMapCollapsedUI();
+        }
+        setTimeout(() => panToCoord(stopLat, stopLng), 120);
+        showToast(`${stopName || '탑승 정류장'} 위치를 지도에 표시했습니다`);
+      }
+    });
+  }
   document.getElementById('btnCopyAddr').addEventListener('click', async () => {
     const dest = getDest();
     try {
       await navigator.clipboard.writeText(dest.address);
-      showToast('📋 주소를 복사했습니다!');
+      showToast('주소를 복사했습니다');
     } catch {
       showToast(dest.address);
     }

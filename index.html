@@ -340,6 +340,85 @@
       padding: 10px 16px; border-radius: 999px; z-index: 10000; white-space: nowrap;
       box-shadow: 0 6px 20px rgba(0,0,0,.25);
     }
+
+    /* Bus Route Timeline Bottom Sheet Modal */
+    .route-modal {
+      position: fixed; inset: 0; z-index: 9000; background: rgba(15,23,42,.55);
+      backdrop-filter: blur(2px); display: flex; align-items: flex-end; justify-content: center;
+    }
+    .route-modal.hidden { display: none; }
+    .route-sheet {
+      width: 100%; max-width: 520px; max-height: 86dvh; background: #fff;
+      border-radius: 22px 22px 0 0; display: flex; flex-direction: column;
+      overflow: hidden; box-shadow: 0 -8px 32px rgba(15,23,42,.22);
+    }
+    .route-head {
+      padding: 14px 16px 10px; border-bottom: 1px solid #e2e8f0; flex-shrink: 0;
+    }
+    .route-head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .route-close {
+      border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;
+      width: 30px; height: 30px; border-radius: 999px; font-size: 15px; font-weight: 800; cursor: pointer;
+    }
+    .route-meta-bar {
+      display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 7px;
+      font-size: 11px; color: #475569; font-weight: 600;
+    }
+    .route-dir-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px;
+    }
+    .route-dir-btn {
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #475569;
+      font-size: 11px; font-weight: 800; padding: 6px 8px; border-radius: 9px;
+      cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .route-dir-btn.active { background: #1e293b; color: #fff; border-color: #1e293b; }
+    .route-actions {
+      display: flex; gap: 6px; margin-top: 8px;
+    }
+    .route-act-btn {
+      flex: 1; border: 1px solid #cbd5e1; background: #fff; color: #0f172a;
+      font-size: 11.5px; font-weight: 800; padding: 7px 10px; border-radius: 9px; cursor: pointer;
+    }
+    .route-act-btn.is-primary { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+    .route-body {
+      flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px 22px;
+    }
+    .rt-stop {
+      position: relative; display: flex; align-items: flex-start; gap: 11px;
+      padding: 8px 8px 8px 4px; border-radius: 10px;
+    }
+    .rt-stop.is-board { background: #eff6ff; border: 1.5px solid #60a5fa; }
+    .rt-stop.is-key:not(.is-board) { background: #faf5ff; }
+    .rt-rail {
+      position: relative; width: 14px; flex-shrink: 0; display: flex;
+      flex-direction: column; align-items: center; padding-top: 4px;
+    }
+    .rt-dot {
+      width: 10px; height: 10px; border-radius: 50%; background: #cbd5e1;
+      border: 2px solid #fff; box-shadow: 0 0 0 1.5px #94a3b8; z-index: 2;
+    }
+    .rt-stop.is-board .rt-dot { background: #2563eb; box-shadow: 0 0 0 2px #2563eb; }
+    .rt-stop.is-key .rt-dot { background: #7e22ce; box-shadow: 0 0 0 2px #a855f7; }
+    .rt-line {
+      position: absolute; top: 14px; bottom: -18px; left: 6px; width: 2px; background: #e2e8f0;
+    }
+    .rt-stop:last-child .rt-line { display: none; }
+    .rt-name { font-size: 13px; font-weight: 700; color: #0f172a; line-height: 1.3; }
+    .rt-stop.is-board .rt-name { font-weight: 900; color: #1d4ed8; }
+    .rt-ars { font-size: 10.5px; color: #64748b; margin-top: 1px; }
+    .rt-pill {
+      display: inline-block; font-size: 10px; font-weight: 900; padding: 1px 6px;
+      border-radius: 999px; margin-left: 5px; vertical-align: middle;
+    }
+    .rt-pill.board { background: #2563eb; color: #fff; }
+    .rt-pill.key { background: #ede9fe; color: #6b21a8; }
+    .rt-buses { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .rt-bus-tag {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 6px;
+      background: #059669; color: #fff;
+    }
     .me-dot {
       width: 16px; height: 16px; border-radius: 50%; background: #2563eb;
       border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37,99,235,.28);
@@ -519,7 +598,34 @@
     </main>
   </div>
 
+  <!-- Bus Route Timeline Modal -->
+  <div id="busRouteModal" class="route-modal hidden" role="dialog" aria-modal="true">
+    <div class="route-sheet">
+      <div class="route-head">
+        <div class="route-head-top">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <span id="routeModalNo" class="bus-no is-purple" style="min-width:52px; font-size:13px;">-</span>
+            <div style="min-width:0;">
+              <div id="routeModalTitle" style="font-size:13.5px; font-weight:900; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">버스 노선</div>
+              <div id="routeModalSub" style="font-size:11px; color:#64748b;">노선 정보를 불러오는 중...</div>
+            </div>
+          </div>
+          <button id="btnCloseRouteModal" class="route-close" type="button" aria-label="닫기">×</button>
+        </div>
+        <div id="routeMetaBar" class="route-meta-bar"></div>
+        <div id="routeDirTabs" class="route-dir-tabs hidden"></div>
+        <div class="route-actions">
+          <button id="btnRouteShowMap" class="route-act-btn is-primary" type="button">탑승 정류장 지도에서 보기</button>
+          <button id="btnRouteRefresh" class="route-act-btn" type="button" style="flex:0 0 auto;">새로고침</button>
+        </div>
+      </div>
+      <div id="routeModalBody" class="route-body">
+        <div style="font-size:12px; color:#64748b; text-align:center; padding:24px 0;">실시간 노선 정류장과 버스 위치를 불러오는 중...</div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=13"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>
